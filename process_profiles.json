@@ -1,0 +1,517 @@
+{
+  "profiles": [
+    {
+      "id": "fdm_pla",
+      "name": "FDM 3D Printing - PLA",
+      "category": "additive",
+      "envelope_mm": [256, 256, 256],
+      "min_wall_mm": 0.8,
+      "max_wall_mm": null,
+      "max_overhang_deg": 45.0,
+      "min_draft_deg": null,
+      "min_internal_corner_radius_mm": null,
+      "max_pocket_depth_to_width_ratio": null,
+      "allowed_tool_axes": "none",
+      "supports_flips": false,
+      "customizable_sliders": [
+        {
+          "key": "nozzle_diameter_mm",
+          "label": "Nozzle Diameter",
+          "min": 0.2,
+          "max": 1.0,
+          "step": 0.2,
+          "default": 0.4,
+          "unit": "mm"
+        },
+        {
+          "key": "layer_height_mm",
+          "label": "Layer Height",
+          "min": 0.08,
+          "max": 0.4,
+          "step": 0.04,
+          "default": 0.2,
+          "unit": "mm"
+        },
+        {
+          "key": "max_overhang_deg",
+          "label": "Max Overhang Angle",
+          "min": 30,
+          "max": 65,
+          "step": 5,
+          "default": 45,
+          "unit": "deg"
+        },
+        {
+          "key": "build_plate_xy_mm",
+          "label": "Build Plate X/Y Size",
+          "min": 180,
+          "max": 500,
+          "step": 10,
+          "default": 256,
+          "unit": "mm"
+        }
+      ],
+      "common_failure_modes": [
+        "Unsupported overhangs drooping or curling",
+        "Thin walls delaminating along Z layer lines",
+        "Small bed contact area causing part detachment"
+      ]
+    },
+    {
+      "id": "fdm_tpu",
+      "name": "FDM 3D Printing - TPU 95A",
+      "category": "additive",
+      "envelope_mm": [256, 256, 256],
+      "min_wall_mm": 1.2,
+      "max_wall_mm": null,
+      "max_overhang_deg": 50.0,
+      "min_draft_deg": null,
+      "min_internal_corner_radius_mm": null,
+      "max_pocket_depth_to_width_ratio": null,
+      "allowed_tool_axes": "none",
+      "supports_flips": false,
+      "customizable_sliders": [
+        {
+          "key": "nozzle_diameter_mm",
+          "label": "Nozzle Diameter",
+          "min": 0.4,
+          "max": 1.0,
+          "step": 0.2,
+          "default": 0.4,
+          "unit": "mm"
+        },
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wall Thickness",
+          "min": 0.8,
+          "max": 3.2,
+          "step": 0.4,
+          "default": 1.2,
+          "unit": "mm"
+        },
+        {
+          "key": "max_overhang_deg",
+          "label": "Max Overhang Angle",
+          "min": 35,
+          "max": 65,
+          "step": 5,
+          "default": 50,
+          "unit": "deg"
+        },
+        {
+          "key": "shore_hardness_a",
+          "label": "Filament Shore Hardness",
+          "min": 85,
+          "max": 98,
+          "step": 1,
+          "default": 95,
+          "unit": "Shore A"
+        }
+      ],
+      "common_failure_modes": [
+        "Severe stringing and oozing across travel gaps",
+        "Unsupported overhangs sagging due to low stiffness",
+        "Thin walls buckling during extrusion"
+      ]
+    },
+    {
+      "id": "dmls_metal",
+      "name": "Metal 3D Printing - DMLS / SLM (Stainless & Aluminum)",
+      "category": "additive",
+      "envelope_mm": [250, 250, 325],
+      "min_wall_mm": 0.8,
+      "max_wall_mm": 15.0,
+      "max_overhang_deg": 45.0,
+      "min_draft_deg": null,
+      "min_internal_corner_radius_mm": null,
+      "max_pocket_depth_to_width_ratio": null,
+      "allowed_tool_axes": "none",
+      "supports_flips": false,
+      "customizable_sliders": [
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wall Thickness",
+          "min": 0.5,
+          "max": 2.0,
+          "step": 0.1,
+          "default": 0.8,
+          "unit": "mm"
+        },
+        {
+          "key": "max_wall_mm",
+          "label": "Max Solid Section Thickness",
+          "min": 8.0,
+          "max": 25.0,
+          "step": 1.0,
+          "default": 15.0,
+          "unit": "mm"
+        },
+        {
+          "key": "max_overhang_deg",
+          "label": "Self-Supporting Overhang Angle",
+          "min": 35,
+          "max": 55,
+          "step": 5,
+          "default": 45,
+          "unit": "deg"
+        },
+        {
+          "key": "min_escape_hole_mm",
+          "label": "Powder Escape Hole Diameter",
+          "min": 2.0,
+          "max": 8.0,
+          "step": 0.5,
+          "default": 4.0,
+          "unit": "mm"
+        }
+      ],
+      "common_failure_modes": [
+        "Thermal residual stress warping thick sections",
+        "Trapped unsintered powder in sealed cavities",
+        "Recoater blade collision with curled overhangs"
+      ]
+    },
+    {
+      "id": "cnc_woodshop_3axis",
+      "name": "Woodshop 3-Axis CNC Router",
+      "category": "subtractive",
+      "envelope_mm": [1220, 2440, 150],
+      "min_wall_mm": 3.0,
+      "max_wall_mm": null,
+      "max_overhang_deg": null,
+      "min_draft_deg": null,
+      "min_internal_corner_radius_mm": 3.175,
+      "max_pocket_depth_to_width_ratio": 3.0,
+      "allowed_tool_axes": "z_both",
+      "supports_flips": true,
+      "customizable_sliders": [
+        {
+          "key": "endmill_diameter_mm",
+          "label": "Router Bit Diameter",
+          "min": 3.175,
+          "max": 12.7,
+          "step": 1.5875,
+          "default": 6.35,
+          "unit": "mm"
+        },
+        {
+          "key": "max_cut_depth_mm",
+          "label": "Max Flute / Cut Depth",
+          "min": 12.0,
+          "max": 75.0,
+          "step": 3.0,
+          "default": 38.0,
+          "unit": "mm"
+        },
+        {
+          "key": "max_setups",
+          "label": "Allowed Setups (1 = Single-Side, 2 = Flip)",
+          "min": 1,
+          "max": 2,
+          "step": 1,
+          "default": 2,
+          "unit": "setups"
+        },
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wood Wall Thickness",
+          "min": 2.0,
+          "max": 10.0,
+          "step": 0.5,
+          "default": 3.0,
+          "unit": "mm"
+        }
+      ],
+      "common_failure_modes": [
+        "Sharp internal corners unreachable by round router bit",
+        "Thin wood walls splintering or tearing out",
+        "Undercuts inaccessible from top or bottom flip"
+      ]
+    },
+    {
+      "id": "cnc_metal_3axis",
+      "name": "Metal 3-Axis CNC Mill",
+      "category": "subtractive",
+      "envelope_mm": [762, 406, 508],
+      "min_wall_mm": 0.8,
+      "max_wall_mm": null,
+      "max_overhang_deg": null,
+      "min_draft_deg": null,
+      "min_internal_corner_radius_mm": 1.6,
+      "max_pocket_depth_to_width_ratio": 4.0,
+      "allowed_tool_axes": "cardinal_6",
+      "supports_flips": true,
+      "customizable_sliders": [
+        {
+          "key": "endmill_diameter_mm",
+          "label": "Minimum Endmill Diameter",
+          "min": 1.0,
+          "max": 12.0,
+          "step": 0.5,
+          "default": 3.0,
+          "unit": "mm"
+        },
+        {
+          "key": "max_pocket_depth_to_width_ratio",
+          "label": "Max Tool Depth-to-Diameter Ratio",
+          "min": 2.0,
+          "max": 6.0,
+          "step": 0.5,
+          "default": 4.0,
+          "unit": "ratio"
+        },
+        {
+          "key": "max_setups",
+          "label": "Max Indexed Setups",
+          "min": 1,
+          "max": 6,
+          "step": 1,
+          "default": 6,
+          "unit": "setups"
+        },
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wall Thickness",
+          "min": 0.5,
+          "max": 3.0,
+          "step": 0.1,
+          "default": 0.8,
+          "unit": "mm"
+        }
+      ],
+      "common_failure_modes": [
+        "Deep narrow pockets causing endmill chatter and breakage",
+        "Unmachinable sharp internal vertical corners",
+        "Thin walls deflecting under cutting forces"
+      ]
+    },
+    {
+      "id": "cnc_metal_5axis",
+      "name": "Metal 5-Axis CNC Mill",
+      "category": "subtractive",
+      "envelope_mm": [500, 500, 400],
+      "min_wall_mm": 0.8,
+      "max_wall_mm": null,
+      "max_overhang_deg": null,
+      "min_draft_deg": null,
+      "min_internal_corner_radius_mm": 1.5,
+      "max_pocket_depth_to_width_ratio": 5.0,
+      "allowed_tool_axes": "hemisphere",
+      "supports_flips": true,
+      "customizable_sliders": [
+        {
+          "key": "endmill_diameter_mm",
+          "label": "Minimum Endmill Diameter",
+          "min": 1.0,
+          "max": 12.0,
+          "step": 0.5,
+          "default": 3.0,
+          "unit": "mm"
+        },
+        {
+          "key": "max_pocket_depth_to_width_ratio",
+          "label": "Max Tool Depth-to-Diameter Ratio",
+          "min": 3.0,
+          "max": 8.0,
+          "step": 0.5,
+          "default": 5.0,
+          "unit": "ratio"
+        },
+        {
+          "key": "max_tilt_angle_deg",
+          "label": "Trunnion Max Tilt Angle",
+          "min": 30,
+          "max": 110,
+          "step": 5,
+          "default": 90,
+          "unit": "deg"
+        },
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wall Thickness",
+          "min": 0.5,
+          "max": 2.5,
+          "step": 0.1,
+          "default": 0.8,
+          "unit": "mm"
+        }
+      ],
+      "common_failure_modes": [
+        "Tool holder collision in deep concave cavities",
+        "Thin-wall chatter during high-reach finishing",
+        "Excessive tool stickout degrading surface finish"
+      ]
+    },
+    {
+      "id": "injection_molding",
+      "name": "Thermoplastic Injection Molding (ABS/PP)",
+      "category": "formative",
+      "envelope_mm": [450, 450, 250],
+      "min_wall_mm": 1.0,
+      "max_wall_mm": 4.0,
+      "max_overhang_deg": null,
+      "min_draft_deg": 1.5,
+      "min_internal_corner_radius_mm": 0.5,
+      "max_pocket_depth_to_width_ratio": 3.0,
+      "allowed_tool_axes": "single_pull",
+      "supports_flips": false,
+      "customizable_sliders": [
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wall Thickness",
+          "min": 0.75,
+          "max": 2.5,
+          "step": 0.25,
+          "default": 1.0,
+          "unit": "mm"
+        },
+        {
+          "key": "max_wall_mm",
+          "label": "Maximum Wall Thickness",
+          "min": 2.5,
+          "max": 6.0,
+          "step": 0.25,
+          "default": 4.0,
+          "unit": "mm"
+        },
+        {
+          "key": "min_draft_deg",
+          "label": "Minimum Draft Angle",
+          "min": 0.5,
+          "max": 5.0,
+          "step": 0.5,
+          "default": 1.5,
+          "unit": "deg"
+        },
+        {
+          "key": "max_side_actions",
+          "label": "Allowed Side-Action Slides",
+          "min": 0,
+          "max": 4,
+          "step": 1,
+          "default": 0,
+          "unit": "slides"
+        }
+      ],
+      "common_failure_modes": [
+        "Sink marks and voids over thick wall sections",
+        "Part drag marks or sticking from insufficient draft",
+        "Undercuts locking part in mold without side actions"
+      ]
+    },
+    {
+      "id": "die_casting",
+      "name": "Aluminum Die Casting / Sand Casting",
+      "category": "formative",
+      "envelope_mm": [600, 600, 300],
+      "min_wall_mm": 1.5,
+      "max_wall_mm": 12.0,
+      "max_overhang_deg": null,
+      "min_draft_deg": 2.0,
+      "min_internal_corner_radius_mm": 1.5,
+      "max_pocket_depth_to_width_ratio": 2.5,
+      "allowed_tool_axes": "single_pull",
+      "supports_flips": false,
+      "customizable_sliders": [
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wall Thickness",
+          "min": 1.0,
+          "max": 5.0,
+          "step": 0.5,
+          "default": 1.5,
+          "unit": "mm"
+        },
+        {
+          "key": "max_wall_mm",
+          "label": "Maximum Wall Thickness",
+          "min": 6.0,
+          "max": 25.0,
+          "step": 1.0,
+          "default": 12.0,
+          "unit": "mm"
+        },
+        {
+          "key": "min_draft_deg",
+          "label": "Minimum Draft Angle",
+          "min": 1.0,
+          "max": 5.0,
+          "step": 0.5,
+          "default": 2.0,
+          "unit": "deg"
+        },
+        {
+          "key": "min_internal_corner_radius_mm",
+          "label": "Minimum Internal Fillet Radius",
+          "min": 1.0,
+          "max": 6.0,
+          "step": 0.5,
+          "default": 1.5,
+          "unit": "mm"
+        }
+      ],
+      "common_failure_modes": [
+        "Shrinkage porosity in thick uncooled hot spots",
+        "Mold sticking or galling from inadequate draft angles",
+        "Cold shuts and misruns in overly thin walls"
+      ]
+    },
+    {
+      "id": "aluminum_extrusion",
+      "name": "6061/6063 Aluminum Extrusion",
+      "category": "formative",
+      "envelope_mm": [250, 250, 6000],
+      "min_wall_mm": 1.2,
+      "max_wall_mm": 12.0,
+      "max_overhang_deg": null,
+      "min_draft_deg": null,
+      "min_internal_corner_radius_mm": 0.5,
+      "max_pocket_depth_to_width_ratio": 3.0,
+      "allowed_tool_axes": "constant_cross_section",
+      "supports_flips": false,
+      "customizable_sliders": [
+        {
+          "key": "circumscribing_circle_mm",
+          "label": "Max Circumscribing Circle Diameter",
+          "min": 50,
+          "max": 350,
+          "step": 25,
+          "default": 250,
+          "unit": "mm"
+        },
+        {
+          "key": "min_wall_mm",
+          "label": "Minimum Wall Thickness",
+          "min": 0.8,
+          "max": 4.0,
+          "step": 0.2,
+          "default": 1.2,
+          "unit": "mm"
+        },
+        {
+          "key": "max_pocket_depth_to_width_ratio",
+          "label": "Max Tongue Depth-to-Gap Ratio",
+          "min": 2.0,
+          "max": 5.0,
+          "step": 0.5,
+          "default": 3.0,
+          "unit": "ratio"
+        },
+        {
+          "key": "max_wall_thickness_ratio",
+          "label": "Max Adjacent Wall Thickness Ratio",
+          "min": 2.0,
+          "max": 6.0,
+          "step": 0.5,
+          "default": 4.0,
+          "unit": "ratio"
+        }
+      ],
+      "common_failure_modes": [
+        "Die tongue fracture from excessive channel depth-to-width ratio",
+        "Profile twisting from unbalanced asymmetric wall thicknesses",
+        "Sharp internal corners causing die wear and tearing"
+      ]
+    }
+  ]
+}

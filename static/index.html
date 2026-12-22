@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ForgeDFM — Engineering CAD Manufacturability Workbench</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            surface: {
+              950: "#080c14",
+              900: "#0d1320",
+              850: "#111827",
+              800: "#172033",
+              700: "#1f2b42",
+            },
+          },
+          fontFamily: {
+            sans: ["Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
+            mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background-color: #080c14;
+      color: #e2e8f0;
+    }
+    /* Custom slim dark scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d1320;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #273449;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4f6e;
+    }
+    /* Range slider styling */
+    input[type="range"].dfm-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 9999px;
+      background: #1f2b42;
+      outline: none;
+    }
+    input[type="range"].dfm-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #0d1320;
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"].dfm-slider::-webkit-slider-thumb:hover {
+      background: #7dd3fc;
+      transform: scale(1.12);
+    }
+    input[type="range"].dfm-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #38bdf8;
+      border: 2px solid #0d1320;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col bg-surface-950 text-slate-200 antialiased select-none">
+
+  <!-- TOP HEADER -->
+  <header class="h-14 shrink-0 bg-surface-900 border-b border-slate-800/90 px-4 flex items-center justify-between gap-4 z-20">
+    <!-- Logo -->
+    <div class="flex items-center gap-2.5 min-w-fit">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
+        <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+        </svg>
+      </div>
+      <div class="flex items-baseline gap-2">
+        <span class="font-bold text-base tracking-tight text-white">Forge<span class="text-sky-400">DFM</span></span>
+        <span class="hidden sm:inline-block text-[10px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700/80">CAD Kernel</span>
+      </div>
+    </div>
+
+    <!-- File Controls -->
+    <div class="flex items-center gap-2.5 flex-1 max-w-2xl">
+      <input
+        id="cadFileInput"
+        type="file"
+        accept=".stl,.step,.stp"
+        class="hidden"
+      />
+      <button
+        id="uploadBtn"
+        type="button"
+        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-100 border border-slate-700 transition-colors shrink-0"
+      >
+        <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4" />
+        </svg>
+        <span>Open .STL / .STEP</span>
+      </button>
+
+      <div class="relative flex-1 max-w-xs">
+        <select
+          id="sampleSelect"
+          class="w-full appearance-none bg-surface-850 hover:bg-slate-800/80 text-xs text-slate-200 border border-slate-700/90 rounded-md pl-3 pr-8 py-1.5 focus:outline-none focus:ring-1 focus:ring-sky-500 transition-colors cursor-pointer"
+        >
+          <option value="">Load Sample Part…</option>
+        </select>
+        <svg class="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" viewBox="0 0 20 20" fill="currentColor">
+          <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+        </svg>
+      </div>
+
+      <span id="activeFileBadge" class="hidden md:inline-flex items-center gap-1.5 text-xs font-mono text-slate-400 truncate max-w-[200px]">
+        <span class="w-1.5 h-1.5 rounded-full bg-slate-600" id="activeFileDot"></span>
+        <span id="activeFileName" class="truncate">No file loaded</span>
+      </span>
+
+      <button
+        id="shootoutBtn"
+        type="button"
+        disabled
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-xs font-semibold text-white border border-indigo-400/40 disabled:border-slate-700/80 transition-colors shrink-0 shadow-sm"
+      >
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 13h4v8H3v-8zm7-9h4v17h-4V4zm7 5h4v12h-4V9z" />
+        </svg>
+        <span>Process Shootout</span>
+      </button>
+
+      <button
+        id="switchBackOriginalBtn"
+        type="button"
+        class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-[11px] font-semibold text-emerald-200 transition-colors shrink-0"
+      >
+        <span>↩ Switch Back to Original</span>
+      </button>
+    </div>
+
+    <!-- Cloud vs Air-Gapped Local Mode Pill Toggle -->
+    <div class="flex items-center shrink-0">
+      <div
+        id="inferenceModeToggle"
+        role="group"
+        aria-label="Inference Mode"
+        class="inline-flex items-center p-0.5 rounded-full bg-surface-950 border border-slate-700/90 text-[11px] font-medium"
+      >
+        <button
+          type="button"
+          data-mode="cloud"
+          class="mode-btn px-2.5 py-1 rounded-full transition-all flex items-center gap-1.5 bg-sky-500/20 text-sky-300 border border-sky-500/40"
+        >
+          <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+          <span>Cloud (Gemini API)</span>
+        </button>
+        <button
+          type="button"
+          data-mode="local"
+          class="mode-btn px-2.5 py-1 rounded-full transition-all flex items-center gap-1.5 text-slate-400 hover:text-slate-200 border border-transparent"
+        >
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+          <span>Air-Gapped Local (Adaption)</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN 3-COLUMN WORKBENCH -->
+  <main class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- LEFT SIDEBAR: Process & Machine Customizer -->
+    <aside class="w-80 shrink-0 bg-surface-900 border-r border-slate-800/90 flex flex-col min-h-0">
+      <div class="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Process &amp; Machine</h2>
+        <span id="processCategoryTag" class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700/70">—</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 space-y-5">
+        <!-- Process Profile Select -->
+        <div class="space-y-1.5">
+          <label for="processSelect" class="block text-[11px] font-medium text-slate-400">Manufacturing Process</label>
+          <div class="relative">
+            <select
+              id="processSelect"
+              class="w-full appearance-none bg-surface-850 text-xs font-medium text-slate-100 border border-slate-700 rounded-md pl-3 pr-8 py-2 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+            >
+              <option value="">Loading profiles…</option>
+            </select>
+            <svg class="w-4 h-4 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </div>
+          <p id="processEnvelopeInfo" class="text-[11px] font-mono text-slate-500">Envelope: —</p>
+        </div>
+
+        <!-- Build Axis Selector & Flip 180° -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-medium text-slate-400">Build / Tool Axis</label>
+            <span class="text-[10px] font-mono text-slate-500">Mapped to +Z</span>
+          </div>
+          <div id="buildAxisGroup" class="grid grid-cols-4 gap-1 bg-surface-950 p-1 rounded-md border border-slate-800">
+            <button type="button" data-axis="AUTO" class="axis-btn py-1.5 rounded text-xs font-mono font-semibold bg-sky-600 text-white shadow-sm transition-colors">Auto</button>
+            <button type="button" data-axis="X" class="axis-btn py-1.5 rounded text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 transition-colors">X</button>
+            <button type="button" data-axis="Y" class="axis-btn py-1.5 rounded text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 transition-colors">Y</button>
+            <button type="button" data-axis="Z" class="axis-btn py-1.5 rounded text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 transition-colors">Z</button>
+          </div>
+          <button
+            id="flipPartBtn"
+            type="button"
+            aria-pressed="false"
+            class="w-full py-1.5 px-3 rounded-md bg-surface-850 hover:bg-slate-800 border border-slate-700/90 text-xs font-medium text-slate-300 flex items-center justify-center gap-2 transition-colors"
+          >
+            <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+            </svg>
+            <span>Flip 180°</span>
+          </button>
+        </div>
+
+        <!-- Allow Part Flips Checkbox -->
+        <div id="flipsControlWrapper" class="hidden rounded-md bg-surface-850/90 border border-slate-800 px-3 py-2.5">
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input
+              id="allowFlipsCheckbox"
+              type="checkbox"
+              checked
+              class="mt-0.5 h-4 w-4 rounded border-slate-600 bg-surface-950 text-sky-500 focus:ring-sky-500 focus:ring-offset-0 cursor-pointer"
+            />
+            <div class="leading-tight">
+              <span class="block text-xs font-medium text-slate-200">Allow Part Flips</span>
+              <span class="block text-[11px] text-slate-400 mt-0.5">Permit multi-sided setups / re-fixturing</span>
+            </div>
+          </label>
+        </div>
+
+        <!-- Dynamic Sliders Container -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800/80 pb-1.5">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Machine Constraints</span>
+            <button id="resetSlidersBtn" type="button" class="text-[11px] text-sky-400 hover:text-sky-300 transition-colors">Reset</button>
+          </div>
+          <div id="slidersContainer" class="space-y-4">
+            <p class="text-xs text-slate-500">Select a process profile to customize parameters.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary Analyze Action -->
+      <div class="p-4 border-t border-slate-800/90 bg-surface-900/95">
+        <button
+          id="analyzeBtn"
+          type="button"
+          disabled
+          class="w-full py-2.5 px-4 rounded-md bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold tracking-wide flex items-center justify-center gap-2 transition-colors shadow-lg shadow-sky-900/20"
+        >
+          <svg id="analyzeSpinner" class="hidden animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+            <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+          </svg>
+          <span id="analyzeBtnLabel">Analyze Part</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- CENTER VIEWPORT: Interactive 3D CAD Viewer -->
+    <section id="viewportSection" class="flex-1 relative bg-surface-950 min-w-0 overflow-hidden">
+      <div id="threeContainer" class="w-full h-full"></div>
+
+      <!-- Top-left Viewport Toolbar -->
+      <div class="absolute top-3 left-3 flex items-center gap-2 z-10">
+        <button
+          id="wireframeBtn"
+          type="button"
+          class="px-2.5 py-1.5 rounded-md bg-surface-900/85 hover:bg-slate-800 backdrop-blur border border-slate-700/80 text-[11px] font-medium text-slate-300 flex items-center gap-1.5 transition-colors"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 3v18M4 7.5l16 9M20 7.5l-16 9" />
+          </svg>
+          <span>Wireframe</span>
+        </button>
+        <button
+          id="gridBtn"
+          type="button"
+          aria-pressed="true"
+          class="px-2.5 py-1.5 rounded-md bg-surface-900/85 hover:bg-slate-800 backdrop-blur border border-sky-500/60 text-[11px] font-medium text-sky-300 flex items-center gap-1.5 transition-colors"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9h18M3 15h18M9 3v18M15 3v18M4 4h16v16H4z" />
+          </svg>
+          <span>Grid</span>
+        </button>
+        <button
+          id="partingLineBtn"
+          type="button"
+          aria-pressed="true"
+          class="px-2.5 py-1.5 rounded-md bg-surface-900/85 hover:bg-slate-800 backdrop-blur border border-cyan-400/60 text-[11px] font-medium text-cyan-300 flex items-center gap-1.5 transition-colors"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4" />
+          </svg>
+          <span>Pull Arrows</span>
+        </button>
+        <button
+          id="resetViewBtn"
+          type="button"
+          class="px-2.5 py-1.5 rounded-md bg-surface-900/85 hover:bg-slate-800 backdrop-blur border border-slate-700/80 text-[11px] font-medium text-slate-300 flex items-center gap-1.5 transition-colors"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.6 15A7 7 0 0019 12M18.4 9A7 7 0 005 12" />
+          </svg>
+          <span>Reset View</span>
+        </button>
+      </div>
+
+      <!-- Floating Color Legend -->
+      <div class="absolute bottom-3 left-3 z-10 px-3 py-2 rounded-lg bg-surface-900/85 backdrop-blur border border-slate-800 flex items-center gap-4 text-[11px] text-slate-300 shadow-xl">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-[#ff2d55]"></span>
+          <span>Critical</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-[#ffb020]"></span>
+          <span>Warning</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-[#cbd5e1]"></span>
+          <span>Pass</span>
+        </div>
+        <div id="partingLineLegend" class="hidden flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-[#22d3ee]"></span>
+          <span class="text-cyan-300">Pull Arrows</span>
+        </div>
+      </div>
+
+      <!-- Floating Kernel Status & Elapsed Time Bar -->
+      <div class="absolute bottom-3 right-3 z-10 px-3 py-2 rounded-lg bg-surface-900/85 backdrop-blur border border-slate-800 flex items-center gap-2 text-[11px] font-mono text-slate-300 shadow-xl">
+        <span id="statusBarDot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        <span id="statusBarText">Idle</span>
+      </div>
+
+      <!-- Empty State Overlay -->
+      <div id="emptyViewportOverlay" class="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
+        <div class="text-center max-w-sm px-6 py-5 rounded-xl bg-surface-900/80 backdrop-blur border border-slate-800/90 shadow-2xl">
+          <div class="w-11 h-11 mx-auto mb-3 rounded-lg bg-slate-800/90 border border-slate-700 flex items-center justify-center text-sky-400">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12" />
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-slate-100">Drop a .STL or .STEP part here</p>
+          <p class="text-xs text-slate-400 mt-1">Or choose a benchmark part from <span class="text-slate-200 font-medium">Load Sample Part</span> in the top bar.</p>
+        </div>
+      </div>
+
+      <!-- Error Banner Toast -->
+      <div id="errorBanner" class="hidden absolute top-3 right-3 max-w-md z-20 px-3.5 py-2.5 rounded-lg bg-red-950/95 border border-red-500/60 text-red-100 text-xs shadow-2xl flex items-start gap-2.5">
+        <svg class="w-4 h-4 text-red-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+          <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
+        </svg>
+        <div class="flex-1 min-w-0">
+          <p class="font-semibold text-red-200">Analysis Error</p>
+          <p id="errorMessage" class="text-red-200/90 mt-0.5 break-words"></p>
+        </div>
+        <button id="dismissErrorBtn" type="button" class="text-red-300 hover:text-white leading-none text-base">&times;</button>
+      </div>
+    </section>
+
+    <!-- RIGHT SIDEBAR: DFM Scorecard & AI Review Board -->
+    <aside class="w-96 shrink-0 bg-surface-900 border-l border-slate-800/90 flex flex-col min-h-0">
+      <div class="px-4 py-2.5 border-b border-slate-800/80 flex items-center justify-between gap-2">
+        <div role="tablist" class="inline-flex rounded-md bg-surface-950 p-0.5 border border-slate-800 text-[11px] font-medium">
+          <button
+            id="tabMetricsBtn"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            class="px-2.5 py-1 rounded bg-slate-800 text-slate-100 transition-colors"
+          >
+            DFM Metrics
+          </button>
+          <button
+            id="tabAiReviewBtn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="px-2.5 py-1 rounded text-slate-400 hover:text-slate-200 transition-colors"
+          >
+            AI Review Board
+          </button>
+        </div>
+        <span id="inferenceModeBadge" class="text-[10px] font-mono text-sky-400 shrink-0">Cloud Mode</span>
+      </div>
+
+      <!-- TAB 1: DFM METRICS -->
+      <div id="dfmMetricsPanel" class="flex-1 overflow-y-auto p-4 space-y-4">
+        <!-- Part Loaded Ready Prompt -->
+        <div id="readyStatusPrompt" class="hidden rounded-lg bg-sky-500/10 border border-sky-500/40 px-3 py-2.5 text-[11px] text-sky-200 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+          <span>Part loaded — select process &amp; orientation, then click <strong>Analyze Part</strong></span>
+        </div>
+
+        <!-- Score + Verdict Card -->
+        <div class="rounded-lg bg-surface-850 border border-slate-800 p-4 flex items-center justify-between gap-4">
+          <div>
+            <p class="text-[11px] uppercase tracking-wider text-slate-400 font-medium">Manufacturability</p>
+            <div class="mt-2">
+              <span id="verdictPill" class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-slate-800 text-slate-400 border border-slate-700">
+                AWAITING PART
+              </span>
+            </div>
+            <p id="orientationReadout" class="text-[10px] font-mono text-slate-400 mt-2">Orientation: —</p>
+          </div>
+          <div class="flex flex-col items-end">
+            <div id="scoreBadge" class="w-16 h-16 rounded-full border-2 border-slate-700 bg-surface-950 flex items-center justify-center font-mono text-xl font-bold text-slate-400">
+              —
+            </div>
+            <span class="text-[10px] font-mono text-slate-500 mt-1">/ 100</span>
+          </div>
+        </div>
+
+        <!-- Geometry Metrics -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-md bg-surface-850 border border-slate-800 p-2.5">
+            <p class="text-[10px] uppercase tracking-wider text-slate-500">BBox (mm)</p>
+            <p id="metricBBox" class="text-xs font-mono font-semibold text-slate-200 mt-1 truncate" title="Bounding Box">—</p>
+          </div>
+          <div class="rounded-md bg-surface-850 border border-slate-800 p-2.5">
+            <p class="text-[10px] uppercase tracking-wider text-slate-500">Volume</p>
+            <p id="metricVolume" class="text-xs font-mono font-semibold text-slate-200 mt-1">—</p>
+          </div>
+          <div class="rounded-md bg-surface-850 border border-slate-800 p-2.5">
+            <p class="text-[10px] uppercase tracking-wider text-slate-500">Triangles</p>
+            <p id="metricTriangles" class="text-xs font-mono font-semibold text-slate-200 mt-1">—</p>
+          </div>
+        </div>
+
+        <!-- Dynamic Process Assessment Card (CNC / Additive / Formative) -->
+        <div id="processAssessmentCard" class="rounded-lg bg-surface-850 border border-slate-800 p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 id="assessmentTitle" class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Process Assessment</h3>
+            <span id="assessmentBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">—</span>
+          </div>
+          <p id="assessmentSubtitle" class="text-xs font-semibold text-sky-300">Run analysis to compute process metrics</p>
+          <div id="assessmentBody" class="space-y-2">
+            <!-- Populated dynamically for CNC, Additive, or Formative processes -->
+          </div>
+        </div>
+
+        <!-- Defect Inspector -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Defect Inspector</h3>
+            <span id="defectCountBadge" class="text-[11px] font-mono text-slate-500">0 issues</span>
+          </div>
+          <div id="defectsList" class="space-y-2">
+            <div class="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
+              No analysis run yet. Click any detected defect to focus the 3D camera on its centroid.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: AI REVIEW BOARD -->
+      <div id="aiReviewPanel" class="hidden flex-1 overflow-y-auto p-4 space-y-4">
+        <div class="space-y-2">
+          <label for="aiUserNotesInput" class="block text-[11px] font-medium text-slate-400">Design Constraints / Batch Size</label>
+          <input
+            id="aiUserNotesInput"
+            type="text"
+            placeholder="e.g., 500 units, aluminum or plastic"
+            class="w-full rounded-md bg-surface-950 border border-slate-700 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-amber-400"
+          />
+          <button
+            id="runAiReviewBtn"
+            type="button"
+            disabled
+            class="w-full py-2.5 px-4 rounded-md bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-slate-950 text-xs font-bold tracking-wide flex items-center justify-center gap-2 transition-all shadow-lg shadow-amber-900/20"
+          >
+            <svg id="aiReviewSpinner" class="hidden animate-spin h-4 w-4 text-slate-950" viewBox="0 0 24 24" fill="none">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+              <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+            </svg>
+            <span id="runAiReviewBtnLabel">Run 3-Agent AI Review</span>
+          </button>
+        </div>
+
+        <div id="aiReviewError" class="hidden rounded-lg bg-red-950/90 border border-red-500/50 p-3 text-xs text-red-200 leading-relaxed"></div>
+
+        <div id="aiReviewEmpty" class="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400 space-y-1">
+          <p class="font-medium text-slate-200">3-Agent Engineering Review Board</p>
+          <p class="text-[11px] text-slate-500">Strategist runs live kernel what-if checks, CAD Engineer writes a CadQuery fix, and Critic challenges cost &amp; tradeoffs.</p>
+        </div>
+
+        <div id="aiReviewResults" class="hidden space-y-3">
+          <!-- Mode + Latency + Tool Trace Header -->
+          <div class="rounded-lg bg-surface-850 border border-slate-800 p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span id="aiModeResultBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 truncate">Cloud</span>
+              <span id="aiLatencyBadge" class="text-[10px] font-mono text-slate-400 shrink-0">— ms</span>
+            </div>
+            <details id="aiToolTraceDetails" class="group">
+              <summary class="cursor-pointer text-[11px] font-medium text-cyan-300 hover:text-cyan-200 flex items-center justify-between list-none">
+                <span>Live Kernel Tool Calls (<span id="aiToolTraceCount">0</span>)</span>
+                <span class="text-[10px] text-slate-500 group-open:rotate-180 transition-transform">▾</span>
+              </summary>
+              <div id="aiToolTraceList" class="mt-2 space-y-1.5"></div>
+            </details>
+          </div>
+
+          <!-- Agent 1: Process Strategist -->
+          <div class="rounded-lg bg-surface-850 border border-sky-500/35 p-3.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-[11px] font-semibold uppercase tracking-wider text-sky-300">Agent 1: Process Strategist</h3>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-300 border border-sky-500/30">Setup</span>
+            </div>
+            <div id="aiStrategistBody" class="space-y-2 text-[11px] text-slate-300 leading-relaxed"></div>
+          </div>
+
+          <!-- Agent 2: CAD Redesign Engineer -->
+          <div class="rounded-lg bg-surface-850 border border-violet-500/35 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-[11px] font-semibold uppercase tracking-wider text-violet-300">Agent 2: CAD Redesign Engineer</h3>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-300 border border-violet-500/30">Feature Tree</span>
+            </div>
+            <div id="aiEngineerBody" class="space-y-2 text-[11px] text-slate-300 leading-relaxed"></div>
+
+            <!-- Conditional Verified Auto-Patch Ready Banner (hidden unless review.verified_patch != null) -->
+            <div id="verifiedPatchCard" class="hidden rounded-lg bg-emerald-950/50 border border-emerald-500/50 p-3 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-emerald-300">Verified Auto-Patch Ready</span>
+                <span id="verifiedPatchScorePill" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">—</span>
+              </div>
+              <p id="verifiedPatchSummary" class="text-[11px] text-emerald-100/90 leading-relaxed"></p>
+              <div class="flex items-center gap-2">
+                <button
+                  id="previewPatchedBtn"
+                  type="button"
+                  class="flex-1 py-1.5 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-colors"
+                >
+                  Preview Patched 3D
+                </button>
+                <button
+                  id="downloadPatchedStepBtn"
+                  type="button"
+                  class="py-1.5 px-2.5 rounded-md bg-surface-900 hover:bg-slate-800 border border-emerald-500/40 text-emerald-200 text-[11px] font-medium transition-colors"
+                >
+                  Download .STEP
+                </button>
+              </div>
+              <details class="rounded-md bg-surface-950 border border-emerald-900/70 overflow-hidden">
+                <summary class="cursor-pointer px-2.5 py-1.5 text-[10.5px] font-medium text-emerald-300 hover:text-emerald-200 flex items-center justify-between list-none">
+                  <span>View Verified CadQuery Patch</span>
+                  <span class="text-[10px] text-slate-500">▾</span>
+                </summary>
+                <div class="border-t border-slate-800">
+                  <div class="flex items-center justify-between px-2.5 py-1 bg-slate-900/70 border-b border-slate-800">
+                    <span class="text-[10px] font-mono text-slate-400">verified_patch.py</span>
+                    <button
+                      id="copyCadQueryBtn"
+                      type="button"
+                      class="text-[10px] font-medium px-2 py-0.5 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white transition-colors"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <pre class="p-2.5 overflow-x-auto text-[10.5px] font-mono text-emerald-300 leading-relaxed"><code id="aiCadQueryCode"></code></pre>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Agent 3: Cost & Tradeoff Critic -->
+          <div class="rounded-lg bg-surface-850 border border-amber-500/40 p-3.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-[11px] font-semibold uppercase tracking-wider text-amber-300">Agent 3: Cost &amp; Tradeoff Critic</h3>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">Critic</span>
+            </div>
+            <div id="aiCriticBody" class="space-y-2 text-[11px] text-slate-300 leading-relaxed"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- PROCESS SHOOTOUT MODAL -->
+  <div
+    id="shootoutModal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="shootoutModalTitle"
+  >
+    <div class="w-full max-w-5xl max-h-[85vh] flex flex-col rounded-xl bg-surface-900 border border-slate-700/90 shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-4">
+        <div class="min-w-0">
+          <h2 id="shootoutModalTitle" class="text-sm font-semibold text-white">Process Shootout</h2>
+          <p id="shootoutMeta" class="text-[11px] font-mono text-slate-400 mt-0.5 truncate">Comparing all manufacturing processes…</p>
+        </div>
+        <button
+          id="closeShootoutBtn"
+          type="button"
+          class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 transition-colors"
+        >
+          Close
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-auto p-4">
+        <div id="shootoutLoading" class="hidden py-12 text-center">
+          <div class="inline-block w-7 h-7 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mb-3"></div>
+          <p class="text-xs text-slate-300">Running DFM checks across all 9 manufacturing processes…</p>
+        </div>
+
+        <div id="shootoutError" class="hidden rounded-lg bg-red-950/80 border border-red-500/50 p-4 text-xs text-red-200"></div>
+
+        <div id="shootoutTableWrap" class="hidden overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-400">
+                <th class="py-2.5 px-2.5 font-semibold">#</th>
+                <th class="py-2.5 px-2.5 font-semibold">Process</th>
+                <th class="py-2.5 px-2.5 font-semibold">Category</th>
+                <th class="py-2.5 px-2.5 font-semibold text-right">Score</th>
+                <th class="py-2.5 px-2.5 font-semibold">Verdict</th>
+                <th class="py-2.5 px-2.5 font-semibold">Orientation</th>
+                <th class="py-2.5 px-2.5 font-semibold">Key Finding</th>
+                <th class="py-2.5 px-2.5 font-semibold text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="shootoutTableBody" class="divide-y divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js?v=9"></script>
+</body>
+</html>
