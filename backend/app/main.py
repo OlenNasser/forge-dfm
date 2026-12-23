@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import gc
+import hashlib
 import json
+import os
+import threading
 import time
 import uuid
 from collections import OrderedDict, defaultdict, deque
@@ -46,6 +49,12 @@ STATIC_DIR = REPO_ROOT / "static"
 PROFILES_LIST: list[dict[str, Any]] = []
 PROFILES_BY_ID: dict[str, dict[str, Any]] = {}
 
+# The UI is served by this app, so same-origin requests need no CORS entry. Set this (comma-separated)
+# only if a frontend is hosted on another origin.
+ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv("FORGEDFM_ALLOWED_ORIGINS", "").split(",") if o.strip()
+]
+
 MAX_CACHE = 8
 MESH_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
@@ -73,21 +82,27 @@ def _load_profiles() -> None:
             PROFILES_BY_ID[profile_id] = profile
 
 
+def _import_cad_library() -> None:
+    import cadquery  # noqa: F401
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     _load_profiles()
+    # The CAD library takes seconds to import; do it now rather than during the first upload
+    threading.Thread(target=_import_cad_library, daemon=True).start()
     yield
 
 
 app = FastAPI(title="Forge DFM API", version="0.1.0", lifespan=lifespan)
 
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=1)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -101,18 +116,72 @@ async def get_profiles() -> dict[str, list[dict[str, Any]]]:
     return {"profiles": PROFILES_LIST}
 
 
+_SAMPLE_METADATA: dict[str, dict[str, str]] = {
+    "01_cnc_pocket_bracket.step": {
+        "label": "01 · CNC Pocket Bracket (1-Flip + Sharp Corners)",
+        "recommended_process": "cnc_metal_3axis",
+        "description": "Pre-selected: Metal 3-Axis CNC Mill — sharp internal pocket corners & underside slot (auto-patch ready). Click Analyze Part.",
+    },
+    "02_molded_housing_undercuts.step": {
+        "label": "02 · Molded Housing (Undercuts + Thick Boss)",
+        "recommended_process": "injection_molding",
+        "description": "Pre-selected: Injection Molding — side snap-fit undercuts & un-cored Ø10 mm boss. Click Analyze Part.",
+    },
+    "03_molded_clean_cover.step": {
+        "label": "03 · Molded Clean Cover (Drafted, 0 Undercuts)",
+        "recommended_process": "injection_molding",
+        "description": "Pre-selected: Injection Molding — clean 1.5° drafted circular cover with cored bosses. Click Analyze Part.",
+    },
+    "04_fdm_angled_shroud.step": {
+        "label": "04 · FDM Sensor Shroud (Rotated, Overhang + Thin Fin)",
+        "recommended_process": "fdm_pla",
+        "description": "Pre-selected: FDM PLA — exported rotated 90° on X; Auto snaps it flat to flag overhang & 0.6 mm fin. Click Analyze Part.",
+    },
+    "05_extrusion_heatsink_rail.step": {
+        "label": "05 · Extrusion Heatsink Rail (Cross-Drilled)",
+        "recommended_process": "aluminum_extrusion",
+        "description": "Pre-selected: Aluminum Extrusion — constant 6-fin profile along X with 2 cross-drilled holes. Click Analyze Part.",
+    },
+}
+
+
+def _infer_sample_metadata(filename: str) -> dict[str, str]:
+    stem = Path(filename).stem
+    lower = filename.lower()
+    if any(k in lower for k in ("woodshop", "router")):
+        proc = "cnc_woodshop_3axis"
+    elif any(k in lower for k in ("mold", "housing", "cover")):
+        proc = "injection_molding"
+    elif "cast" in lower:
+        proc = "die_casting"
+    elif any(k in lower for k in ("extru", "rail", "heatsink")):
+        proc = "aluminum_extrusion"
+    elif any(k in lower for k in ("fdm", "print", "tpu")):
+        proc = "fdm_pla"
+    else:
+        proc = "cnc_metal_3axis"
+
+    label = stem.replace("_", " ").replace("-", " ").title()
+    return {
+        "label": label,
+        "recommended_process": proc,
+        "description": f"Pre-selected process: {proc} — click Analyze Part to run DFM checks.",
+    }
+
+
 @app.get("/api/samples")
-async def list_samples() -> dict[str, list[str]]:
+async def list_samples() -> dict[str, list[dict[str, str]]]:
     if not SAMPLES_DIR.exists():
         return {"samples": []}
 
-    allowed_exts = {".stl", ".step"}
-    files = sorted(
-        entry.name
-        for entry in SAMPLES_DIR.iterdir()
-        if entry.is_file() and entry.suffix.lower() in allowed_exts
-    )
-    return {"samples": files}
+    allowed_exts = {".stl", ".step", ".stp"}
+    items: list[dict[str, str]] = []
+    for entry in sorted(SAMPLES_DIR.iterdir(), key=lambda p: p.name.lower()):
+        if not entry.is_file() or entry.suffix.lower() not in allowed_exts:
+            continue
+        meta = _SAMPLE_METADATA.get(entry.name) or _infer_sample_metadata(entry.name)
+        items.append({"filename": entry.name, **meta})
+    return {"samples": items}
 
 
 @app.get("/api/samples/{filename}")
@@ -126,8 +195,8 @@ async def get_sample(filename: str) -> FileResponse:
     if candidate.parent != samples_root or not candidate.is_file():
         raise HTTPException(status_code=404, detail=f"Sample file '{filename}' not found.")
 
-    if candidate.suffix.lower() not in {".stl", ".step"}:
-        raise HTTPException(status_code=400, detail="Only .stl and .step sample files are allowed.")
+    if candidate.suffix.lower() not in {".stl", ".step", ".stp"}:
+        raise HTTPException(status_code=400, detail="Only .stl, .step, and .stp sample files are allowed.")
 
     return FileResponse(path=candidate, filename=candidate.name)
 
@@ -137,10 +206,16 @@ async def upload_part(file: UploadFile = File(...)) -> UploadResponse:
     file_bytes = await file.read()
     filename = file.filename or "uploaded_part.stl"
 
-    try:
-        mesh = load_cad_mesh(file_bytes=file_bytes, filename=filename)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # Same bytes give the same mesh, so a part that is still cached need not be loaded again
+    content_key = (Path(filename).suffix.lower(), hashlib.sha256(file_bytes).digest())
+    mesh = next(
+        (c["mesh"] for c in MESH_CACHE.values() if c.get("content_key") == content_key), None
+    )
+    if mesh is None:
+        try:
+            mesh = load_cad_mesh(file_bytes=file_bytes, filename=filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     step_bytes = file_bytes if Path(filename).suffix.lower() in {".step", ".stp"} else None
 
@@ -150,6 +225,7 @@ async def upload_part(file: UploadFile = File(...)) -> UploadResponse:
 
     mesh_id = uuid.uuid4().hex
     MESH_CACHE[mesh_id] = {
+        "content_key": content_key,
         "filename": filename,
         "mesh": mesh,
         "step_bytes": step_bytes,

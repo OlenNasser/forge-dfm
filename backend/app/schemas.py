@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 
 class CustomOverrides(BaseModel):
@@ -20,6 +20,16 @@ class CustomOverrides(BaseModel):
     allowed_slides: Optional[int] = Field(default=None, ge=0)
     max_ccd_mm: Optional[float] = Field(default=None, gt=0)
     max_wall_ratio: Optional[float] = Field(default=None, gt=0)
+    max_tongue_ratio: Optional[float] = Field(default=None, gt=0)
+    max_tool_reach_ratio: Optional[float] = Field(default=None, gt=0)
+    max_setups: Optional[int] = Field(default=None, ge=1, le=6)
+    max_tilt_angle_deg: Optional[float] = Field(default=None, ge=0, le=180)
+    nozzle_diameter_mm: Optional[float] = Field(default=None, gt=0)
+    layer_height_mm: Optional[float] = Field(default=None, gt=0)
+    build_plate_xy_mm: Optional[float] = Field(default=None, gt=0)
+    shore_hardness_a: Optional[float] = Field(default=None, gt=0, lt=100)
+    min_escape_hole_mm: Optional[float] = Field(default=None, gt=0)
+    min_internal_corner_radius_mm: Optional[float] = Field(default=None, gt=0)
     flip_part: bool = False
     build_axis: Literal["AUTO", "X", "Y", "Z"] = "AUTO"
 
@@ -37,6 +47,9 @@ class DefectRegion(BaseModel):
         "negative_draft",
         "sharp_internal_corner",
         "non_extrudable",
+        "deep_channel",
+        "tool_reach",
+        "trapped_powder",
         "envelope_exceeded",
     ]
     severity: Literal["critical", "warning", "info"]
@@ -102,10 +115,13 @@ class ExtrusionAssessment(BaseModel):
 
     is_constant_cross_section: bool
     profile_consistency_pct: float = Field(ge=0, le=100)
+    machined_away_pct: float = Field(ge=0, le=100)
     profile_type: Literal["Solid", "Semi-Hollow", "Hollow"]
     circumscribing_circle_mm: float = Field(ge=0)
     max_ccd_mm: float = Field(gt=0)
     wall_thickness_ratio: float = Field(ge=1.0)
+    tongue_ratio: float = Field(ge=0)
+    max_tongue_ratio: float = Field(gt=0)
     secondary_ops_needed: bool
 
 
@@ -213,15 +229,46 @@ class CADFeatureStep(BaseModel):
     rationale: str
 
 
+class FilletInternalCornersOp(BaseModel):
+    """Round sharp vertical internal corners so an endmill can reach them."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    op: Literal["fillet_internal_corners"]
+    radius_mm: float = Field(gt=0, le=50, allow_inf_nan=False)
+
+
+MIN_DRAFT_ANGLE_DEG = 0.5
+MAX_DRAFT_ANGLE_DEG = 5.0
+
+
+class AddDraftOp(BaseModel):
+    """Taper vertical mold walls so the part releases; the angle is clamped to a safe range."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    op: Literal["add_draft"]
+    angle_deg: Annotated[
+        float,
+        Field(allow_inf_nan=False),
+        AfterValidator(lambda v: min(MAX_DRAFT_ANGLE_DEG, max(MIN_DRAFT_ANGLE_DEG, v))),
+    ]
+
+
+# Each operation needs a matching handler in patch_worker.OPS (add_draft is registered by patch_runner)
+PatchOp = Annotated[Union[FilletInternalCornersOp, AddDraftOp], Field(discriminator="op")]
+
+
 class VerifiedPatch(BaseModel):
-    """AST-sandboxed CadQuery patch that executed cleanly and improved DFM verification."""
+    """Declarative CAD patch that applied cleanly and improved DFM verification."""
 
     patched_mesh_id: str
     baseline_score: int
     patched_score: int
     baseline_defects: int
     patched_defects: int
-    cadquery_code: str
+    patch_ops: list[PatchOp]
+    cadquery_code: str = Field(description="Display-only summary of patch_ops; never executed")
     summary: str
 
 

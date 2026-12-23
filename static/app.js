@@ -685,11 +685,17 @@ async function loadSampleList() {
     const data = await res.json();
     const samples = data.samples || [];
 
+    state.samplesByFilename = new Map();
     el.sampleSelect.innerHTML = '<option value="">Load Sample Part…</option>';
-    for (const filename of samples) {
+    for (const item of samples) {
+      const sample =
+        typeof item === "string"
+          ? { filename: item, label: item, recommended_process: "", description: "" }
+          : item;
+      state.samplesByFilename.set(sample.filename, sample);
       const opt = document.createElement("option");
-      opt.value = filename;
-      opt.textContent = filename;
+      opt.value = sample.filename;
+      opt.textContent = sample.label || sample.filename;
       el.sampleSelect.appendChild(opt);
     }
   } catch (err) {
@@ -822,6 +828,7 @@ async function uploadCadFile(file) {
 async function fetchAndLoadSample(filename) {
   if (!filename || state.isUploading || state.isAnalyzing) return;
   hideError();
+  const sampleMeta = state.samplesByFilename?.get(filename) || null;
   state.isUploading = true;
   setBusyUI(true, "Loading 3D geometry…");
   setStatusBar(`Fetching ${filename}…`, "busy");
@@ -833,6 +840,16 @@ async function fetchAndLoadSample(filename) {
     const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
     state.isUploading = false;
     await uploadCadFile(file);
+
+    if (sampleMeta) {
+      if (sampleMeta.recommended_process && state.profilesById.has(sampleMeta.recommended_process)) {
+        el.processSelect.value = sampleMeta.recommended_process;
+        selectProfile(sampleMeta.recommended_process);
+      }
+      if (sampleMeta.description) {
+        setStatusBar(sampleMeta.description, "ready");
+      }
+    }
   } catch (err) {
     state.isUploading = false;
     setBusyUI(false);
@@ -845,9 +862,10 @@ async function fetchAndLoadSample(filename) {
 // Analysis Execution (JSON POST /api/analyze on cached mesh_id)
 // ---------------------------------------------------------------------------
 function buildOverridesPayload() {
+  const isAuto = state.buildAxis === "AUTO";
   const overrides = {
     build_axis: state.buildAxis,
-    flip_part: Boolean(state.flipPart),
+    flip_part: isAuto ? false : Boolean(state.flipPart),
   };
 
   const profile = state.profilesById.get(state.selectedProfileId);
@@ -863,6 +881,14 @@ function buildOverridesPayload() {
     "min_draft_deg",
     "tool_diameter_mm",
     "max_cut_depth_mm",
+    "max_setups",
+    "max_tilt_angle_deg",
+    "nozzle_diameter_mm",
+    "layer_height_mm",
+    "build_plate_xy_mm",
+    "shore_hardness_a",
+    "min_escape_hole_mm",
+    "min_internal_corner_radius_mm",
   ];
   for (const key of directKeys) {
     if (state.sliderValues[key] !== undefined && state.sliderValues[key] !== null) {
@@ -880,6 +906,12 @@ function buildOverridesPayload() {
   }
   if (state.sliderValues.max_wall_thickness_ratio !== undefined) {
     overrides.max_wall_ratio = Number(state.sliderValues.max_wall_thickness_ratio);
+  }
+  // Extrusion and CNC share this slider key: a die-tongue limit for one, tool reach for the other
+  if (state.sliderValues.max_pocket_depth_to_width_ratio !== undefined) {
+    const ratio = Number(state.sliderValues.max_pocket_depth_to_width_ratio);
+    if (state.selectedProfileId === "aluminum_extrusion") overrides.max_tongue_ratio = ratio;
+    else overrides.max_tool_reach_ratio = ratio;
   }
 
   return overrides;
@@ -1150,9 +1182,10 @@ function renderProcessAssessment(report) {
       "text-[10px] font-mono px-2 py-0.5 rounded border " +
       (typeStyles[ext.profile_type] || typeStyles.Solid);
 
+    const tongueOver = Number(ext.tongue_ratio) > Number(ext.max_tongue_ratio);
     const ccdOver = Number(ext.circumscribing_circle_mm) > Number(ext.max_ccd_mm);
     el.assessmentBody.innerHTML =
-      renderProgressBarRow("Profile Consistency", ext.profile_consistency_pct, 97.5) +
+      renderProgressBarRow("Metal Kept After Machining", 100 - Number(ext.machined_away_pct), 97.5) +
       `
         <div class="space-y-1.5 pt-1.5 border-t border-slate-800/80 text-[11px]">
           <div class="flex items-center justify-between">
@@ -1162,6 +1195,10 @@ function renderProcessAssessment(report) {
           <div class="flex items-center justify-between">
             <span class="text-slate-400">Wall Thickness Ratio</span>
             <span class="font-mono font-semibold text-slate-200">${Number(ext.wall_thickness_ratio).toFixed(2)}x</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Tongue Depth-to-Gap</span>
+            <span class="font-mono font-semibold ${tongueOver ? "text-amber-300" : "text-slate-200"}">${Number(ext.tongue_ratio).toFixed(2)} / ${Number(ext.max_tongue_ratio).toFixed(1)}</span>
           </div>
           <div class="flex items-center justify-between">
             <span class="text-slate-400">Secondary Machining</span>
@@ -1180,6 +1217,7 @@ function renderProcessAssessment(report) {
 function formatDefectType(type) {
   if (type === "negative_draft") return "Negative Draft (Die-Lock)";
   if (type === "non_extrudable") return "Non-Extrudable Profile";
+  if (type === "deep_channel") return "Deep Narrow Channel";
   return (type || "defect")
     .split("_")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -1233,7 +1271,7 @@ function renderDefectsList(defects) {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-2 h-2 rounded-full shrink-0 ${dotClass}"></span>
-          <span class="text-xs font-semibold text-slate-100 truncate">${formatDefectType(defect.defect_type)}</span>
+          <span class="text-xs font-semibold text-slate-100 truncate">${defect.id === "extrusion_secondary_ops" ? "Secondary Machining" : formatDefectType(defect.defect_type)}</span>
         </div>
         <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border shrink-0 ${pillClass}">${defect.severity}</span>
       </div>
@@ -1380,6 +1418,23 @@ function bindEvents() {
     }
   });
 
+  function syncFlipButtonState() {
+    const isAuto = state.buildAxis === "AUTO";
+    el.flipPartBtn.disabled = isAuto;
+    el.flipPartBtn.setAttribute("aria-pressed", String(!isAuto && state.flipPart));
+    el.flipPartBtn.title = isAuto
+      ? "Ignored in Auto mode (tournament picks the best polarity)"
+      : "Flip part 180° around X axis";
+    el.flipPartBtn.className =
+      "w-full py-1.5 px-3 rounded-md border text-xs font-medium flex items-center justify-center gap-2 transition-colors " +
+      (isAuto
+        ? "bg-surface-850 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed"
+        : state.flipPart
+          ? "bg-sky-500/20 border-sky-500/50 text-sky-300"
+          : "bg-surface-850 hover:bg-slate-800 border-slate-700/90 text-slate-300");
+  }
+  syncFlipButtonState();
+
   // Build axis selector
   el.buildAxisGroup.addEventListener("click", (e) => {
     const btn = e.target.closest(".axis-btn");
@@ -1393,17 +1448,14 @@ function bindEvents() {
           ? "bg-sky-600 text-white shadow-sm"
           : "text-slate-400 hover:text-slate-200");
     });
+    syncFlipButtonState();
   });
 
   // Flip 180° toggle
   el.flipPartBtn.addEventListener("click", () => {
+    if (state.buildAxis === "AUTO") return;
     state.flipPart = !state.flipPart;
-    el.flipPartBtn.setAttribute("aria-pressed", String(state.flipPart));
-    el.flipPartBtn.className =
-      "w-full py-1.5 px-3 rounded-md border text-xs font-medium flex items-center justify-center gap-2 transition-colors " +
-      (state.flipPart
-        ? "bg-sky-500/20 border-sky-500/50 text-sky-300"
-        : "bg-surface-850 hover:bg-slate-800 border-slate-700/90 text-slate-300");
+    syncFlipButtonState();
   });
 
   // Allow flips checkbox
@@ -1700,7 +1752,7 @@ function renderAiReview(data) {
     const defLabel = defDelta === 0 ? "defects unchanged" : `${vp.baseline_defects} → ${vp.patched_defects} defects`;
     el.verifiedPatchScorePill.textContent = `Score ${vp.baseline_score} → ${vp.patched_score}`;
     el.verifiedPatchSummary.textContent = `${vp.summary || "Auto-patch verified."} (${defLabel})`;
-    el.aiCadQueryCode.textContent = String(vp.cadquery_code || "");
+    el.aiCadQueryCode.textContent = vp.cadquery_code || JSON.stringify(vp.patch_ops || [], null, 2);
     el.verifiedPatchCard.classList.remove("hidden");
   } else if (el.verifiedPatchCard) {
     el.verifiedPatchCard.classList.add("hidden");

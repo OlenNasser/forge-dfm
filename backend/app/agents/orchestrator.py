@@ -11,16 +11,38 @@ from backend.app.agents.llm_client import (
     generate_json_with_tools,
     get_model_name,
 )
-from backend.app.agents.patch_runner import try_apply_cadquery_patch
+from backend.app.agents.patch_runner import (
+    describe_patch_ops,
+    parse_patch_ops,
+    try_apply_patch,
+)
 from backend.app.kernel.engine import analyze_trimesh, get_orientation_matrix
 from backend.app.schemas import (
+    AddDraftOp,
     AIReviewResponse,
     CustomOverrides,
     GeometryReport,
+    PatchOp,
     VerifiedPatch,
 )
 
 MAX_TOOL_CALLS = 2
+MOLDED_PROCESS_IDS = {"injection_molding", "die_casting"}
+
+
+def _collect_patch_ops(
+    raw_engineer: dict[str, Any], process_id: str, report: GeometryReport
+) -> list[PatchOp]:
+    """Validate Agent 2's operations; draft is only allowed where it fixes a reported defect."""
+    raw_ops = raw_engineer.get("patch_ops") or []
+    action = raw_engineer.get("patch_action")
+    if action and isinstance(raw_ops, list):
+        raw_ops = [*raw_ops, action]
+    ops = parse_patch_ops(raw_ops)
+    needs_draft = process_id in MOLDED_PROCESS_IDS and any(
+        d.defect_type == "draft_angle" for d in report.defects
+    )
+    return [op for op in ops if needs_draft or not isinstance(op, AddDraftOp)]
 
 TEST_VARIANT_DECLARATION: dict[str, Any] = {
     "name": "test_design_variant",
@@ -85,7 +107,6 @@ def _compact_report(report: GeometryReport) -> dict[str, Any]:
         "bounding_box_mm": report.bounding_box_mm,
         "volume_cm3": report.volume_cm3,
         "surface_area_cm2": report.surface_area_cm2,
-        "is_watertight": report.is_watertight,
         "triangle_count": report.triangle_count,
         "manufacturability_score": report.manufacturability_score,
         "verdict": report.verdict,
@@ -234,6 +255,7 @@ def run_ai_review_board(
     # ------------------------------------------------------------------
     strategist_system = (
         "You are Agent 1 (Process & Setup Strategist) on a shop-floor DFM Review Board. "
+        "NEVER mention watertightness, open shells, non-manifold meshes, or 'stitch/knit solid' CAD repairs. Assume the underlying CAD solid is valid for CAM/tooling. "
         "Keep every field crisp and direct: 2-3 sentences max per field, zero filler intros. "
         "NEVER claim a specific planar parting Z-height (especially NEVER say 'Z = 0.0 mm'); "
         "discuss parting strategy conceptually (e.g., flange-face parting vs stepped parting line). "
@@ -273,6 +295,7 @@ def run_ai_review_board(
     # ------------------------------------------------------------------
     engineer_system = (
         "You are Agent 2 (CAD Redesign Engineer) on a shop-floor DFM Review Board. "
+        "NEVER mention watertightness, open shells, non-manifold meshes, or 'stitch/knit solid' CAD repairs. Assume the underlying CAD solid is valid for CAM/tooling. "
         "Keep every field crisp and grounded strictly in `BASELINE GEOMETRY REPORT` — NEVER invent "
         "unmeasured wall/flange thicknesses and NEVER claim a specific planar parting Z-height "
         "(especially NEVER say 'Z = 0.0 mm'). "
@@ -282,15 +305,19 @@ def run_ai_review_board(
         '    - "target_feature": concise feature/location referencing the defect region\n'
         '    - "parameters": exact value e.g. "R3.2 mm" or "+1.5 deg from flange face"\n'
         '    - "rationale": 1 crisp sentence explaining why this fixes the defect\n'
-        '  "cadquery_patch_code": optional string OR null. Inside the sandbox, `cq`, `part` (already '
-        'pre-oriented to match the 3D viewer\'s `+Z` frame), and the built-in OCCT-safe helper '
-        '`fillet_internal_corners(part, radius_mm)` are already defined. Do NOT include ANY `import` '
-        'statements, and assign the modified Workplane to `result`. Whenever `sharp_internal_corner` '
-        'is present in `BASELINE GEOMETRY REPORT` for a `.STEP` file, you MUST emit `cadquery_patch_code` '
-        'using `result = fillet_internal_corners(part, <recommended_radius_mm>)` (using the minimum CNC '
-        'internal corner radius from the report/profile). For complex surfacing, rib rebuilding, or mold '
-        'draft redesigns that cannot safely run on an imported STEP, set `cadquery_patch_code` to null.\n'
-        '  "patch_summary": short 1-line description of what `cadquery_patch_code` attempts (or "")'
+        '  "patch_ops": list of corner operations to apply automatically, or []. The ONLY supported '
+        'entry is {"op": "fillet_internal_corners", "radius_mm": <number>}, which rounds sharp '
+        'vertical internal corners. Whenever `sharp_internal_corner` is present in '
+        '`BASELINE GEOMETRY REPORT` for a `.STEP` file, you MUST emit it using the minimum CNC '
+        'internal corner radius from the report/profile.\n'
+        '  "patch_action": {"op": "add_draft", "angle_deg": <recommended_deg>} or null. This tapers '
+        'vertical planar and cylindrical walls for mold release. Whenever the process is '
+        '`injection_molding` or `die_casting` and a `draft_angle` defect is present for a `.STEP` '
+        'file, you MUST emit it, with angle_deg about 0.5 above that defect\'s `threshold_value` '
+        '(allowed range 0.5 to 5.0). Otherwise use null.\n'
+        '  For every other defect (surfacing, rib rebuilding, undercuts) use [] and null. Do NOT write '
+        'code or invent other operations or fields: any unknown entry rejects the whole patch.\n'
+        '  "patch_summary": short 1-line description of what the automatic patch does (or "")'
     )
     engineer_user = (
         f"BASELINE GEOMETRY REPORT:\n{json.dumps(compact_base, indent=2)}\n\n"
@@ -305,13 +332,12 @@ def run_ai_review_board(
     )
 
     feature_tree_fixes = raw_engineer.get("feature_tree_fixes") or []
-    patch_code_raw = raw_engineer.get("cadquery_patch_code")
-    patch_code = patch_code_raw.strip() if isinstance(patch_code_raw, str) else ""
+    patch_ops = _collect_patch_ops(raw_engineer, process_id, baseline_report)
     patch_summary = str(raw_engineer.get("patch_summary") or "").strip()
 
-    # Silent AST-sandboxed CadQuery patch verification on actual STEP bytes
+    # Apply validated declarative operations to the actual STEP bytes and re-verify
     verified_patch: Optional[VerifiedPatch] = None
-    if step_bytes and patch_code:
+    if step_bytes and patch_ops:
         orient_mat = get_orientation_matrix(
             mesh=mesh,
             build_axis=(overrides.build_axis if overrides is not None else "AUTO"),
@@ -319,9 +345,9 @@ def run_ai_review_board(
             profile=base_profile,
             overrides=overrides,
         )
-        patch_res = try_apply_cadquery_patch(
+        patch_res = try_apply_patch(
             step_bytes=step_bytes,
-            code=patch_code,
+            ops=patch_ops,
             filename=filename,
             profile=base_profile,
             overrides=overrides,
@@ -345,11 +371,12 @@ def run_ai_review_board(
                 patched_score=patched_report.manufacturability_score,
                 baseline_defects=len(baseline_report.defects),
                 patched_defects=len(patched_report.defects),
-                cadquery_code=patch_code,
+                patch_ops=patch_ops,
+                cadquery_code=describe_patch_ops(patch_ops),
                 summary=patch_summary or default_summary,
             )
 
-    # Never leak unverified CadQuery code in the API response or into Agent 3
+    # Never leak unverified patch operations in the API response or into Agent 3
     redesign_engineer = {
         "feature_tree_fixes": feature_tree_fixes,
         "verified_patch_applied": verified_patch is not None,
@@ -360,6 +387,7 @@ def run_ai_review_board(
     # ------------------------------------------------------------------
     critic_system = (
         "You are Agent 3 (Cost & Manufacturability Critic) on a shop-floor DFM Review Board. "
+        "NEVER mention watertightness, open shells, non-manifold meshes, or 'stitch/knit solid' CAD repairs. Assume the underlying CAD solid is valid for CAM/tooling. "
         "Keep every field crisp and direct: 2-3 sentences max per field, zero filler intros. "
         "Treat the deterministic `BASELINE GEOMETRY REPORT` as the SOLE source of physical truth. "
         "Only flag sink marks or thick walls if a `thick_wall` defect actually exists in "

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import itertools
 import math
-from typing import Optional, Sequence
+from typing import Any, Optional, Sequence
 
 import numpy as np
 import shapely
 import trimesh
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
 
@@ -26,6 +29,11 @@ _AXIS_MAP: dict[str, np.ndarray] = {
 
 _AXIS_INDEX: dict[str, int] = {"X": 0, "Y": 1, "Z": 2}
 MAX_RAY_SAMPLES: int = 2500
+
+# Extruding stops making sense once this share of the extruded bar has to be machined away
+MAX_EXTRUSION_MACHINING_PCT: float = 30.0
+# A void is semi-hollow when its area exceeds this many times its mouth width squared
+_SEMI_HOLLOW_RATIO: float = 3.0
 
 
 def sample_faces(mesh: trimesh.Trimesh, max_samples: int = MAX_RAY_SAMPLES) -> np.ndarray:
@@ -178,6 +186,77 @@ def _filter_small_face_clusters(
     if not kept_parts:
         return np.empty(0, dtype=np.int64)
     return np.concatenate(kept_parts)
+
+
+def _triangle_sample_points(
+    mesh: trimesh.Trimesh,
+    face_indices: np.ndarray,
+    subdivisions: int = 6,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return evenly spread interior points for each face and the face index owning each point.
+
+    A CAD plane tessellates to a couple of large triangles, so one centroid ray says little about
+    the rest of the triangle. These points measure how much of each triangle is really affected.
+    """
+    n = int(subdivisions)
+    bary = np.array(
+        [
+            ((3 * i + 1) / (3 * n), (3 * j + 1) / (3 * n))
+            for i in range(n)
+            for j in range(n - i)
+        ],
+        dtype=np.float64,
+    )
+    bary = np.column_stack([1.0 - bary.sum(axis=1), bary])
+    tris = np.asarray(mesh.triangles, dtype=np.float64)[face_indices]
+    points = np.einsum("kb,fbd->fkd", bary, tris).reshape(-1, 3)
+    return points, np.repeat(np.asarray(face_indices, dtype=np.int64), len(bary))
+
+
+def _face_chord_error(mesh: trimesh.Trimesh) -> np.ndarray:
+    """Estimate per face how far (mm) its flat triangle may sit from the true curved surface.
+
+    A facet of a curved surface bends gently into neighbours of comparable size; an arc of chord L
+    turning by angle a has a sag of about L * a / 8. Flat CAD faces score ~0 because their
+    neighbours are coplanar, across a sharp edge, or much smaller fillet facets.
+    """
+    n_faces = len(mesh.faces)
+    adj = np.asarray(mesh.face_adjacency, dtype=np.int64)
+    if len(adj) == 0:
+        return np.zeros(n_faces, dtype=np.float64)
+    angles = np.asarray(mesh.face_adjacency_angles, dtype=np.float64)
+    areas = np.asarray(mesh.area_faces, dtype=np.float64)
+    smooth = (angles > math.radians(0.5)) & (angles < math.radians(40.0))
+
+    turning = np.zeros(n_faces, dtype=np.float64)
+    for own, other in ((adj[:, 0], adj[:, 1]), (adj[:, 1], adj[:, 0])):
+        comparable = smooth & (areas[other] >= 0.1 * areas[own])
+        np.add.at(turning, own[comparable], angles[comparable])
+
+    tris = np.asarray(mesh.triangles, dtype=np.float64)
+    longest_edge = np.max(np.linalg.norm(tris - np.roll(tris, 1, axis=1), axis=2), axis=1)
+    error = longest_edge * turning / 8.0
+
+    # The two triangles of one facet are coplanar; share the larger estimate between them
+    flat = adj[angles <= math.radians(0.5)]
+    if len(flat) > 0:
+        shared = np.maximum(error[flat[:, 0]], error[flat[:, 1]])
+        np.maximum.at(error, flat[:, 0], shared)
+        np.maximum.at(error, flat[:, 1], shared)
+    return error
+
+
+def _confirm_coarse_cluster(
+    cluster: np.ndarray,
+    face_areas: np.ndarray,
+    flagged_fraction: np.ndarray,
+    min_area_mm2: float,
+) -> np.ndarray:
+    """Apply the area floor to the confirmed part of a coarse cluster; drop mostly unaffected faces."""
+    if float(np.sum(face_areas[cluster] * flagged_fraction)) < min_area_mm2:
+        return np.empty(0, dtype=np.int64)
+    kept = cluster[flagged_fraction >= 0.5]
+    return kept if kept.size > 0 else cluster
 
 
 def _fibonacci_sphere_directions(n: int = 14) -> np.ndarray:
@@ -417,6 +496,32 @@ def _map_sampled_flags_to_full(
     return mapped
 
 
+def _tilt_directions(max_tilt_deg: float, allow_flips: bool) -> list[np.ndarray]:
+    """Tool directions within max_tilt_deg of +Z (and of -Z when the part can be flipped).
+
+    Rings sit every 5 deg (the slider step) so a larger limit always includes a smaller one.
+    """
+    limit = min(max(float(max_tilt_deg), 0.0), 180.0)
+    coarse = [t for t in (30.0, 60.0, 90.0) if t <= limit] + [limit]
+    candidates = [np.array(v, dtype=np.float64) for v in np.vstack([np.eye(3), -np.eye(3)])]
+    candidates += list(_fibonacci_sphere_directions(8))
+    azimuths = np.arange(8) * (math.pi / 4.0)
+    for tilt_deg in coarse + [float(t) for t in range(5, int(limit) + 1, 5)]:
+        t = math.radians(tilt_deg)
+        for sign in (1.0, -1.0):
+            candidates += [
+                np.array([math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), sign * math.cos(t)])
+                for a in azimuths
+            ]
+
+    min_z = math.cos(math.radians(limit)) - 1e-6
+    unique: dict[tuple[float, ...], np.ndarray] = {}
+    for d in candidates:
+        if d[2] >= min_z or (allow_flips and -d[2] >= min_z):
+            unique.setdefault(tuple(np.round(d, 6) + 0.0), d)
+    return list(unique.values())
+
+
 def check_accessibility(
     mesh: trimesh.Trimesh,
     allowed_tool_axes: str,
@@ -424,6 +529,8 @@ def check_accessibility(
     build_axis: str = "Z",
     category: str = "subtractive",
     allowed_slides: int = 0,
+    max_setups: Optional[int] = None,
+    max_tilt_deg: Optional[float] = None,
 ) -> tuple[CNCAxisAssessment, list[DefectRegion]]:
     """Evaluate chunked, sampled ray-cast tool accessibility across 4 CNC axis sets."""
     face_normals = np.asarray(mesh.face_normals, dtype=np.float64)
@@ -481,6 +588,36 @@ def check_accessibility(
             mesh, s_centroids, s_normals, d, acc_hemisphere
         )
 
+    axes_mode = (allowed_tool_axes or "none").lower()
+
+    # Best set of extra orientations when the setup count is capped; +Z is always the first setup
+    acc_limited: Optional[np.ndarray] = None
+    if axes_mode == "cardinal_6" and allow_flips and max_setups is not None and max_setups < 6:
+        others = [-primary_axis] + [
+            d for d in cardinal_dirs if abs(float(np.dot(d, primary_axis))) <= 0.99
+        ]
+        masks = [
+            _raycast_direction_accessibility(mesh, s_centroids, s_normals, d, acc_z_plus)
+            for d in others
+        ]
+        acc_limited = max(
+            (
+                np.logical_or.reduce([acc_z_plus, *combo])
+                for combo in itertools.combinations(masks, max(0, int(max_setups) - 1))
+            ),
+            key=lambda mask: float(np.sum(s_areas[mask])),
+        )
+
+    # A tilt limit restricts which tool directions the 5-axis head can actually take
+    tilt = float(max_tilt_deg) if axes_mode == "hemisphere" and max_tilt_deg is not None else None
+    acc_tilted: Optional[np.ndarray] = None
+    if tilt is not None:
+        acc_tilted = acc_z_plus
+        for d in _tilt_directions(tilt, allow_flips):
+            acc_tilted = _raycast_direction_accessibility(
+                mesh, s_centroids, s_normals, d, acc_tilted
+            )
+
     pct_z_plus = round(100.0 * float(np.sum(s_areas[acc_z_plus])) / s_total_area, 2)
     pct_z_both = round(100.0 * float(np.sum(s_areas[acc_z_both])) / s_total_area, 2)
     pct_cardinal_6 = round(100.0 * float(np.sum(s_areas[acc_cardinal_6])) / s_total_area, 2)
@@ -492,6 +629,10 @@ def check_accessibility(
         "cardinal_6": pct_cardinal_6,
         "hemisphere": pct_hemisphere,
     }
+    if acc_tilted is not None:
+        accessible_pct["hemisphere"] = round(
+            100.0 * float(np.sum(s_areas[acc_tilted])) / s_total_area, 2
+        )
 
     # Map sampled undercut flags back to full mesh with normal >= 0.85 and distance bound
     diag = float(np.linalg.norm(mesh.extents))
@@ -528,7 +669,25 @@ def check_accessibility(
     rem_cardinal_6 = _remaining_clusters(acc_cardinal_6)
     rem_hemisphere = _remaining_clusters(acc_hemisphere)
 
-    if rem_z_plus.size == 0:
+    rem_tilted: Optional[np.ndarray] = None
+    higher_tilt_reaches_all = False
+    if acc_tilted is not None:
+        rem_tilted = _remaining_clusters(acc_tilted)
+        if rem_tilted.size > 0:
+            acc_any = acc_hemisphere | acc_tilted
+            for d in _tilt_directions(180.0, True):
+                acc_any = _raycast_direction_accessibility(
+                    mesh, s_centroids, s_normals, d, acc_any
+                )
+            higher_tilt_reaches_all = _remaining_clusters(acc_any).size == 0
+
+    if rem_tilted is not None and rem_tilted.size > 0:
+        if higher_tilt_reaches_all:
+            min_axes_required = "5-axis"
+        else:
+            min_axes_required = "Not CNC machinable"
+        flips_required = 0
+    elif rem_z_plus.size == 0:
         min_axes_required = "3-axis (1 setup)"
         flips_required = 0
     elif rem_z_both.size == 0:
@@ -537,7 +696,7 @@ def check_accessibility(
     elif rem_cardinal_6.size == 0:
         min_axes_required = "3-axis (multi-setup / 3+2)"
         flips_required = 3
-    elif rem_hemisphere.size == 0:
+    elif rem_hemisphere.size == 0 or rem_tilted is not None:
         min_axes_required = "5-axis"
         flips_required = 0
     else:
@@ -551,7 +710,6 @@ def check_accessibility(
     )
 
     defects: list[DefectRegion] = []
-    axes_mode = (allowed_tool_axes or "none").lower()
 
     if axes_mode in {"none", "constant_cross_section"}:
         return assessment, defects
@@ -561,15 +719,23 @@ def check_accessibility(
     elif axes_mode == "z_both":
         if not allow_flips:
             active_rem, active_label = rem_z_plus, "+Z single setup (flips disabled)"
+        elif max_setups == 1:
+            active_rem, active_label = rem_z_plus, "+Z single setup (1 setup allowed)"
         else:
             active_rem, active_label = rem_z_both, "±Z two-sided setup"
     elif axes_mode == "cardinal_6":
         if not allow_flips:
             active_rem, active_label = rem_z_plus, "+Z single setup (flips disabled)"
+        elif acc_limited is not None:
+            active_rem = _remaining_clusters(acc_limited)
+            active_label = f"cardinal indexing limited to {max_setups} setup(s)"
         else:
             active_rem, active_label = rem_cardinal_6, "6-axis cardinal indexing"
     elif axes_mode == "hemisphere":
-        active_rem, active_label = rem_hemisphere, "5-axis hemisphere"
+        if rem_tilted is None:
+            active_rem, active_label = rem_hemisphere, "5-axis hemisphere"
+        else:
+            active_rem, active_label = rem_tilted, f"5-axis with {tilt:.0f} deg max tilt"
     elif axes_mode == "single_pull":
         active_rem, active_label = rem_z_both, "two-part mold pull (±Z)"
     else:
@@ -598,6 +764,13 @@ def check_accessibility(
                 f"{inaccessible_pct:.1f}% of surface area ({active_rem.size} faces) "
                 f"is inaccessible under {active_label}; minimum required: {min_axes_required}."
             )
+            if acc_limited is not None:
+                summary = (
+                    f"{inaccessible_pct:.1f}% of surface area ({active_rem.size} faces) "
+                    f"cannot be reached within {max_setups} setup(s) of cardinal indexing."
+                )
+            elif higher_tilt_reaches_all:
+                summary += f" All of it is reachable with more than {tilt:.0f} deg of tilt."
         defects.append(
             DefectRegion(
                 id="undercut_inaccessible",
@@ -688,9 +861,11 @@ def check_mold_pull_and_draft(
     EPS_LABEL = float(np.sin(np.radians(0.35)))
     DRAFT_TESS_TOL_DEG = 0.15
     MIN_DRAFT_CLUSTER_AREA_MM2 = 45.0
-    MIN_DRAFT_CLUSTER_FACES = 6
-    MIN_UC_CLUSTER_AREA_MM2 = 18.0
-    MIN_UC_CLUSTER_FACES = 4
+    # Clusters below these limits are not dropped: they are re-measured with many rays per face
+    # (see _blocked_fraction), because flat CAD faces tessellate to only two triangles.
+    COARSE_DRAFT_CLUSTER_FACES = 6
+    COARSE_UC_CLUSTER_FACES = 5
+    FLAT_UC_CLUSTER_Z_SPAN_MM = 0.8
 
     n_faces = len(mesh.faces)
     face_normals = np.asarray(mesh.face_normals, dtype=np.float64)
@@ -724,26 +899,70 @@ def check_mold_pull_and_draft(
     # ------------------------------------------------------------------
     # B. Pass 1 — High-Precision Pull-Axis Ray Occlusion (offset = 0.02 mm)
     # ------------------------------------------------------------------
-    def _check_obstructed_subset(
-        sub_idx: np.ndarray, direction: np.ndarray, offset: float = 0.02
+    def _check_obstructed_points(
+        points: np.ndarray, origin_faces: np.ndarray, direction: np.ndarray, offset: Any
     ) -> np.ndarray:
-        if sub_idx.size == 0:
+        if origin_faces.size == 0:
             return np.empty(0, dtype=bool)
-        sub_origins = s_centroids[sub_idx] + s_normals[sub_idx] * offset
-        sub_dirs = np.broadcast_to(direction, sub_origins.shape).copy()
-        hit_mask, hit_dist, hit_face = batched_ray_first(mesh, sub_origins, sub_dirs, batch_size=512)
-        obs = np.zeros(sub_idx.size, dtype=bool)
-        origin_faces = sample_idx[sub_idx]
+        origins = points + face_normals[origin_faces] * offset
+        dirs = np.broadcast_to(direction, origins.shape).copy()
+        hit_mask, hit_dist, hit_face = batched_ray_first(mesh, origins, dirs, batch_size=512)
+        obs = np.zeros(origin_faces.size, dtype=bool)
         h_local = np.flatnonzero(hit_mask & (hit_face >= 0) & (hit_face != origin_faces))
         if h_local.size > 0:
             dots = np.einsum(
                 "ij,ij->i",
-                s_normals[sub_idx[h_local]],
+                face_normals[origin_faces[h_local]],
                 face_normals[hit_face[h_local]],
             )
             smooth_grazing = (hit_dist[h_local] < 0.55) & (dots > 0.65)
             obs[h_local] = ~smooth_grazing
         return obs
+
+    def _check_obstructed_subset(
+        sub_idx: np.ndarray, direction: np.ndarray, offset: float = 0.02
+    ) -> np.ndarray:
+        return _check_obstructed_points(
+            s_centroids[sub_idx], sample_idx[sub_idx], direction, offset
+        )
+
+    chord_error = _face_chord_error(mesh)
+    face_heights = np.ptp(vertices[faces][:, :, 2], axis=1)
+    # A facet on a curved wall can lean several degrees away from the surface it approximates
+    draft_error_deg = np.degrees(
+        np.arctan2(chord_error, np.maximum(face_heights, 1e-6))
+    )
+
+    def _blocked_fraction(cluster: np.ndarray) -> np.ndarray:
+        """Fraction of each face blocked along its own pull side, at both 0.02 mm and 0.18 mm.
+
+        For walls, the second ray starts further out when the facet's chord error is larger, and
+        where tessellation makes the draft sign itself uncertain both pull directions must be
+        blocked.
+        """
+        points, owners = _triangle_sample_points(
+            mesh, cluster, subdivisions=6 if cluster.size <= 50 else 1
+        )
+        is_wall = np.abs(all_nz[owners]) <= SIN_WALL_MAX
+        confirm_offset = np.where(is_wall, np.clip(chord_error[owners], 0.18, 1.0), 0.18)[:, None]
+
+        def _blocked_along(idx: np.ndarray, direction: np.ndarray) -> np.ndarray:
+            result = np.zeros(owners.size, dtype=bool)
+            idx = idx[_check_obstructed_points(points[idx], owners[idx], direction, 0.02)]
+            idx = idx[
+                _check_obstructed_points(points[idx], owners[idx], direction, confirm_offset[idx])
+            ]
+            result[idx] = True
+            return result
+
+        nz_pts = all_nz[owners]
+        uncertain = is_wall & (
+            np.degrees(np.arcsin(np.abs(nz_pts))) <= draft_error_deg[owners]
+        )
+        up = _blocked_along(np.flatnonzero((nz_pts > SIN_DIR) | uncertain), plus_dir)
+        down = _blocked_along(np.flatnonzero((nz_pts < -SIN_DIR) | uncertain), minus_dir)
+        blocked_pts = np.where(uncertain, up & down, up | down)
+        return blocked_pts.reshape(cluster.size, -1).mean(axis=1)
 
     plus_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
     minus_dir = np.array([0.0, 0.0, -1.0], dtype=np.float64)
@@ -892,7 +1111,10 @@ def check_mold_pull_and_draft(
                                         keep_enclosed.add(nf)
                                         nxt.append(nf)
                             front = nxt
-                        full_undercut[np.fromiter(keep_enclosed, dtype=np.int64)] = True
+                        # Opposing slopes alone are not an undercut: cores from +Z and -Z can meet at a
+                        # ridge or double countersink. Keep only faces their own core cannot reach.
+                        enclosed = np.fromiter(sorted(keep_enclosed), dtype=np.int64)
+                        full_undercut[enclosed[_blocked_fraction(enclosed) >= 0.5]] = True
 
     full_neg_draft &= ~full_undercut
     full_low_draft &= (~full_undercut) & (~full_neg_draft)
@@ -902,17 +1124,21 @@ def check_mold_pull_and_draft(
     # ------------------------------------------------------------------
     defects: list[DefectRegion] = []
 
-    # 1. Undercuts: scale-aware area, min 5 faces, min 0.8 mm Z-span, plus residual noise floor
+    # 1. Undercuts: scale-aware area floor plus residual noise floor. Coarse or flat clusters (window
+    #    ledges, flange undersides) are kept only if the area floor holds for their confirmed area.
     min_undercut_area = max(25.0, float(mesh.area) * 0.0004)
     undercut_clusters: list[np.ndarray] = []
     for cluster in _get_connected_clusters(mesh, np.flatnonzero(full_undercut)):
-        if cluster.size < 5:
-            continue
         if float(np.sum(face_areas[cluster])) < min_undercut_area:
             continue
         cluster_z = vertices[faces[cluster], 2]
-        if float(np.max(cluster_z) - np.min(cluster_z)) < 0.8:
-            continue
+        is_flat = float(np.max(cluster_z) - np.min(cluster_z)) < FLAT_UC_CLUSTER_Z_SPAN_MM
+        if is_flat or cluster.size < COARSE_UC_CLUSTER_FACES:
+            cluster = _confirm_coarse_cluster(
+                cluster, face_areas, _blocked_fraction(cluster), min_undercut_area
+            )
+            if cluster.size == 0:
+                continue
         undercut_clusters.append(cluster)
 
     surviving_uc_area = (
@@ -974,14 +1200,17 @@ def check_mold_pull_and_draft(
             )
         )
 
-    # 2. Negative Draft (Die-Lock): connected components with >= 45 mm^2 and >= 6 faces
+    # 2. Negative Draft (Die-Lock): connected components with >= 45 mm^2 of confirmed area
     neg_clusters: list[np.ndarray] = []
     for cluster in _get_connected_clusters(mesh, np.flatnonzero(full_neg_draft)):
-        if cluster.size < MIN_DRAFT_CLUSTER_FACES:
-            continue
         if float(np.sum(face_areas[cluster])) < MIN_DRAFT_CLUSTER_AREA_MM2:
             continue
-        neg_clusters.append(cluster)
+        # Die-lock fails the part outright, so every cluster is confirmed, not just coarse ones
+        cluster = _confirm_coarse_cluster(
+            cluster, face_areas, _blocked_fraction(cluster), MIN_DRAFT_CLUSTER_AREA_MM2
+        )
+        if cluster.size > 0:
+            neg_clusters.append(cluster)
 
     neg_draft_indices = (
         np.concatenate(neg_clusters) if neg_clusters else np.empty(0, dtype=np.int64)
@@ -1006,11 +1235,14 @@ def check_mold_pull_and_draft(
             )
         )
 
-    # 3. Low Positive Draft: drop fillet tangency bands with Z-span < 1.8 mm, area < 45 mm^2, or < 6 faces
+    # 3. Low Positive Draft: drop fillet tangency bands with Z-span < 1.8 mm, or area < 45 mm^2
     low_draft_clusters: list[np.ndarray] = []
     for cluster in _get_connected_clusters(mesh, np.flatnonzero(full_low_draft)):
-        if cluster.size < MIN_DRAFT_CLUSTER_FACES:
-            continue
+        if cluster.size < COARSE_DRAFT_CLUSTER_FACES:
+            # Too few facets to average out tessellation tilt: keep only clearly low-draft faces
+            cluster = cluster[
+                full_draft_deg[cluster] + draft_error_deg[cluster] < min_draft
+            ]
         if float(np.sum(face_areas[cluster])) < MIN_DRAFT_CLUSTER_AREA_MM2:
             continue
         cluster_z = vertices[faces[cluster], 2]
@@ -1120,20 +1352,162 @@ def check_mold_pull_and_draft(
     return assessment, defects
 
 
+class _SurfaceClearance:
+    """Distance from interior points to the nearest mesh surface."""
+
+    def __init__(self, mesh: trimesh.Trimesh, max_wall_mm: float) -> None:
+        spacing = max(float(max_wall_mm) / 4.0, 0.25)
+        count = int(np.clip(float(mesh.area) / spacing**2, 4000, 120000))
+        points, self._owners = trimesh.sample.sample_surface(mesh, count, seed=42)
+        self._triangles = np.asarray(mesh.triangles, dtype=np.float64)
+        self._tree = cKDTree(points)
+        self._k = min(8, count)
+
+    def distance(self, points: np.ndarray) -> np.ndarray:
+        """Nearest-sample search, refined with exact point-to-triangle distances."""
+        _, idx = self._tree.query(points, k=self._k)
+        tris = self._triangles[self._owners[idx.reshape(-1)]]
+        queries = np.repeat(points, self._k, axis=0)
+        closest = trimesh.triangles.closest_point(tris, queries)
+        dist = np.linalg.norm(closest - queries, axis=1).reshape(len(points), self._k)
+        return np.min(dist, axis=1)
+
+
+# 18 fixed unit-vector rays (9 opposing pairs: X, Y, Z axes + 6 face diagonals)
+_DIRS_18: np.ndarray = np.array(
+    [
+        [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0], [0.0, -1.0, 0.0],
+        [0.0, 0.0, 1.0], [0.0, 0.0, -1.0],
+        [1.0, 1.0, 0.0], [-1.0, -1.0, 0.0],
+        [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0],
+        [1.0, 0.0, 1.0], [-1.0, 0.0, -1.0],
+        [1.0, 0.0, -1.0], [-1.0, 0.0, 1.0],
+        [0.0, 1.0, 1.0], [0.0, -1.0, -1.0],
+        [0.0, 1.0, -1.0], [0.0, -1.0, 1.0],
+    ],
+    dtype=np.float64,
+)
+_DIRS_18 /= np.linalg.norm(_DIRS_18, axis=1, keepdims=True)
+
+
+def _measure_walls(
+    mesh: trimesh.Trimesh,
+    points: np.ndarray,
+    owner_faces: np.ndarray,
+    min_wall_mm: Optional[float],
+    max_wall_mm: Optional[float],
+    clearance: Optional[_SurfaceClearance],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Measure (thickness, is_thin, is_thick) at surface points lying on owner_faces."""
+    normals = np.asarray(mesh.face_normals, dtype=np.float64)
+    p_normals = normals[owner_faces]
+    n_pts = owner_faces.size
+
+    inward_offset = 0.05
+    ray_origins = points - p_normals * inward_offset
+    ray_directions = -p_normals
+    hit_mask, hit_dists, hit_tris = batched_ray_first(mesh, ray_origins, ray_directions)
+
+    thickness = np.full(n_pts, np.nan, dtype=np.float64)
+    valid_hits = hit_mask & (hit_tris >= 0) & (hit_tris != owner_faces)
+    if np.any(valid_hits):
+        vh_idx = np.flatnonzero(valid_hits)
+        opposing_dot = np.einsum("ij,ij->i", p_normals[vh_idx], normals[hit_tris[vh_idx]])
+        total_dists = hit_dists[vh_idx] + inward_offset
+        keep = (opposing_dot < -0.88) & (total_dists >= 0.05)
+        thickness[vh_idx[keep]] = total_dists[keep]
+
+    is_thin = np.zeros(n_pts, dtype=bool)
+    if min_wall_mm is not None:
+        min_wall = float(min_wall_mm)
+        thin_cand = np.flatnonzero(np.isfinite(thickness) & (thickness < min_wall))
+        if thin_cand.size > 0:
+            # Drop tiny rounded-fillet tips (both faces < 0.8 mm²) and vertex-adjacent hits
+            faces_arr = np.asarray(mesh.faces, dtype=np.int64)
+            area_faces = np.asarray(mesh.area_faces, dtype=np.float64)
+            orig_f = owner_faces[thin_cand]
+            hit_f = hit_tris[thin_cand]
+            both_tiny = (area_faces[orig_f] < 0.8) & (area_faces[hit_f] < 0.8)
+            shares_vertex = (
+                (faces_arr[orig_f][:, :, None] == faces_arr[hit_f][:, None, :]).any(axis=(1, 2))
+            )
+
+            # Only candidates passing the sliver and reciprocal ray checks are thin
+            rec_cand = thin_cand[~(both_tiny | shares_vertex)]
+            if rec_cand.size > 0:
+                rec_hit_f = hit_tris[rec_cand]
+                rec_hit_n = normals[rec_hit_f]
+                rec_hit_pt = (
+                    ray_origins[rec_cand] + ray_directions[rec_cand] * hit_dists[rec_cand, None]
+                )
+                rev_hit, rev_dist, rev_tri = batched_ray_first(
+                    mesh, rec_hit_pt - rec_hit_n * 0.05, -rec_hit_n, batch_size=512
+                )
+                rev_ok = (
+                    rev_hit
+                    & (rev_tri >= 0)
+                    & (rev_tri != rec_hit_f)
+                    & ((rev_dist + 0.05) <= min_wall * 1.15)
+                )
+                is_thin[rec_cand[rev_ok]] = True
+
+    is_thick = np.zeros(n_pts, dtype=bool)
+    if max_wall_mm is not None and clearance is not None:
+        max_wall = float(max_wall_mm)
+        thick_cand = np.flatnonzero(np.isfinite(thickness) & (thickness > max_wall))
+        if thick_cand.size > 0:
+            # Local thickness = diameter of the largest inscribed sphere centred on the inward ray.
+            # Centres go deeper than max_wall / 2, so the surface the ray started from can never
+            # cap the result below the limit; ribs and thin plates stay capped by their side walls.
+            cand_d = thickness[thick_cand]
+            depths = np.column_stack(
+                [np.full(cand_d.size, max_wall * f) for f in (0.56, 0.75, 1.0)]
+                + [cand_d * 0.25, cand_d * 0.5]
+            )
+            depths = np.minimum(depths, cand_d[:, None] * 0.5)
+            centers = points[thick_cand, None, :] - p_normals[thick_cand, None, :] * depths[:, :, None]
+            radii = clearance.distance(centers.reshape(-1, 3)).reshape(depths.shape)
+            best = np.argmax(radii, axis=1)
+            rows = np.arange(thick_cand.size)
+            best_centers = centers[rows, best]
+            sphere_diam = 2.0 * radii[rows, best]
+
+            # Interior containment check: rays from an interior point hit backfaces
+            # (dot(ray_dir, hit_normal) > 0); rays from escaped exterior points hit frontfaces (< 0).
+            span_dirs = np.tile(_DIRS_18, (thick_cand.size, 1))
+            hit_18, _, tri_18 = batched_ray_first(mesh, np.repeat(best_centers, 18, axis=0), span_dirs)
+            valid_18 = hit_18 & (tri_18 >= 0)
+            front_18 = np.zeros(valid_18.shape, dtype=bool)
+            v_idx = np.flatnonzero(valid_18)
+            if v_idx.size > 0:
+                front_18[v_idx] = (
+                    np.einsum("ij,ij->i", span_dirs[v_idx], normals[tri_18[v_idx]]) < 0.0
+                )
+            total_hits = np.sum(valid_18.reshape(-1, 18), axis=1)
+            front_hits = np.sum(front_18.reshape(-1, 18), axis=1)
+            escaped = (total_hits == 0) | ((front_hits / np.maximum(total_hits, 1)) > 0.25)
+
+            true_thickness = np.minimum(cand_d, sphere_diam)
+            thickness[thick_cand] = np.where(escaped, np.nan, true_thickness)
+            is_thick[thick_cand] = (~escaped) & (true_thickness > max_wall * 1.08)
+
+    return thickness, is_thin, is_thick
+
+
 def check_wall_thickness(
     mesh: trimesh.Trimesh,
     min_wall_mm: Optional[float],
     max_wall_mm: Optional[float],
     exclude_z_caps: bool = False,
-    return_percentiles: bool = False,
-) -> list[DefectRegion] | tuple[list[DefectRegion], Optional[float], Optional[float]]:
-    """Estimate local wall thickness via chunked closest-hit rays & 18-ray inscribed sphere check."""
+) -> list[DefectRegion]:
+    """Estimate local wall thickness via chunked closest-hit rays & an inscribed-sphere check."""
     if min_wall_mm is None and max_wall_mm is None:
-        return ([], None, None) if return_percentiles else []
+        return []
 
     n_faces = len(mesh.faces)
     if n_faces == 0:
-        return ([], None, None) if return_percentiles else []
+        return []
 
     centroids = np.asarray(mesh.triangles_center, dtype=np.float64)
     normals = np.asarray(mesh.face_normals, dtype=np.float64)
@@ -1142,7 +1516,7 @@ def check_wall_thickness(
         eligible_mask = np.abs(normals[:, 2]) <= 0.70
         eligible_idx = np.flatnonzero(eligible_mask)
         if eligible_idx.size == 0:
-            return ([], None, None) if return_percentiles else []
+            return []
         if eligible_idx.size <= MAX_RAY_SAMPLES:
             sample_idx = eligible_idx
         else:
@@ -1158,131 +1532,20 @@ def check_wall_thickness(
     else:
         eligible_mask = np.ones(n_faces, dtype=bool)
         sample_idx = sample_faces(mesh, MAX_RAY_SAMPLES)
+        if sample_idx.size < n_faces:
+            # Stride sampling skips most faces of a dense mesh; always include the largest ones so
+            # flat two-triangle walls are measured no matter how finely the rest is tessellated.
+            face_areas = np.asarray(mesh.area_faces, dtype=np.float64)
+            largest = np.argsort(-face_areas, kind="stable")[: MAX_RAY_SAMPLES // 2]
+            sample_idx = np.union1d(sample_idx, largest)
 
     s_centroids = centroids[sample_idx]
     s_normals = normals[sample_idx]
+    clearance = _SurfaceClearance(mesh, max_wall_mm) if max_wall_mm is not None else None
 
-    inward_offset = 0.05
-    ray_origins = s_centroids - s_normals * inward_offset
-    ray_directions = -s_normals
-
-    hit_mask, hit_dists, hit_tris = batched_ray_first(mesh, ray_origins, ray_directions)
-
-    sampled_thickness = np.full(sample_idx.size, np.nan, dtype=np.float64)
-    valid_hits = hit_mask & (hit_tris >= 0) & (hit_tris != sample_idx)
-    if np.any(valid_hits):
-        vh_idx = np.flatnonzero(valid_hits)
-        opposing_dot = np.einsum("ij,ij->i", s_normals[vh_idx], normals[hit_tris[vh_idx]])
-        total_dists = hit_dists[vh_idx] + inward_offset
-        keep = (opposing_dot < -0.88) & (total_dists >= 0.05)
-        sampled_thickness[vh_idx[keep]] = total_dists[keep]
-
-    sampled_thin = np.zeros(sample_idx.size, dtype=bool)
-    if min_wall_mm is not None:
-        min_wall = float(min_wall_mm)
-        sampled_thin = np.isfinite(sampled_thickness) & (sampled_thickness < min_wall)
-        thin_cand = np.flatnonzero(sampled_thin)
-        if thin_cand.size > 0:
-            # Drop tiny rounded-fillet tips (both faces < 0.8 mm²) and vertex-adjacent hits
-            faces_arr = np.asarray(mesh.faces, dtype=np.int64)
-            area_faces = np.asarray(mesh.area_faces, dtype=np.float64)
-            orig_f = sample_idx[thin_cand]
-            hit_f = hit_tris[thin_cand]
-
-            both_tiny = (area_faces[orig_f] < 0.8) & (area_faces[hit_f] < 0.8)
-            orig_v = faces_arr[orig_f]
-            hit_v = faces_arr[hit_f]
-            shares_vertex = (
-                (orig_v[:, :, None] == hit_v[:, None, :]).any(axis=(1, 2))
-            )
-            valid_thin_cand = ~(both_tiny | shares_vertex)
-
-            # Reset all first; only candidates passing sliver + reciprocal ray checks stay True
-            sampled_thin[thin_cand] = False
-            rec_cand = thin_cand[valid_thin_cand]
-            if rec_cand.size > 0:
-                rec_hit_f = hit_tris[rec_cand]
-                rec_hit_n = normals[rec_hit_f]
-                rec_hit_pt = (
-                    ray_origins[rec_cand] + ray_directions[rec_cand] * hit_dists[rec_cand, None]
-                )
-                rev_origin = rec_hit_pt - rec_hit_n * 0.05
-                rev_dir = -rec_hit_n
-                rev_hit, rev_dist, rev_tri = batched_ray_first(
-                    mesh, rev_origin, rev_dir, batch_size=512
-                )
-                rev_ok = (
-                    rev_hit
-                    & (rev_tri >= 0)
-                    & (rev_tri != rec_hit_f)
-                    & ((rev_dist + 0.05) <= min_wall * 1.15)
-                )
-                sampled_thin[rec_cand[rev_ok]] = True
-
-    sampled_thick = np.zeros(sample_idx.size, dtype=bool)
-    if max_wall_mm is not None:
-        max_wall = float(max_wall_mm)
-        thick_cand = np.flatnonzero(np.isfinite(sampled_thickness) & (sampled_thickness > max_wall))
-        if thick_cand.size > 0:
-            cand_d = sampled_thickness[thick_cand]
-            cand_n = s_normals[thick_cand]
-            probe_depth = np.minimum(cand_d * 0.45, max_wall * 0.45)
-            probe_pts = s_centroids[thick_cand] - cand_n * probe_depth[:, None]
-
-            # 18 fixed unit-vector rays (9 opposing pairs: ±X, ±Y, ±Z + 6 face diagonals)
-            s2 = 1.0 / math.sqrt(2.0)
-            dirs_18 = np.array(
-                [
-                    [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0],
-                    [0.0, 1.0, 0.0], [0.0, -1.0, 0.0],
-                    [0.0, 0.0, 1.0], [0.0, 0.0, -1.0],
-                    [s2, s2, 0.0], [-s2, -s2, 0.0],
-                    [s2, -s2, 0.0], [-s2, s2, 0.0],
-                    [s2, 0.0, s2], [-s2, 0.0, -s2],
-                    [s2, 0.0, -s2], [-s2, 0.0, s2],
-                    [0.0, s2, s2], [0.0, -s2, -s2],
-                    [0.0, s2, -s2], [0.0, -s2, s2],
-                ],
-                dtype=np.float64,
-            )
-
-            k_cand = thick_cand.size
-            span_origins = np.repeat(probe_pts, 18, axis=0)
-            span_dirs = np.tile(dirs_18, (k_cand, 1))
-            hit_18, dist_18, tri_18 = batched_ray_first(mesh, span_origins, span_dirs)
-
-            # Zero-cost interior containment check: rays from an interior point hit backfaces
-            # (dot(ray_dir, hit_normal) > 0); rays from escaped exterior points hit frontfaces (< 0).
-            valid_18 = hit_18 & (tri_18 >= 0)
-            neg_dot_18 = np.zeros(valid_18.shape, dtype=bool)
-            if np.any(valid_18):
-                v_idx = np.flatnonzero(valid_18)
-                hit_norms = normals[tri_18[v_idx]]
-                ray_dots = np.einsum("ij,ij->i", span_dirs[v_idx], hit_norms)
-                neg_dot_18[v_idx] = ray_dots < 0.0
-
-            valid_mat = valid_18.reshape(k_cand, 18)
-            neg_mat = neg_dot_18.reshape(k_cand, 18)
-            total_hits = np.sum(valid_mat, axis=1)
-            neg_hits = np.sum(neg_mat, axis=1)
-            escaped = (total_hits == 0) | ((neg_hits / np.maximum(total_hits, 1)) > 0.25)
-
-            dist_pairs = dist_18.reshape(k_cand, 9, 2)
-            pair_spans = dist_pairs[:, :, 0] + dist_pairs[:, :, 1]
-            min_pair_span = np.min(pair_spans, axis=1)
-            min_sphere_diam = 2.0 * np.min(dist_18.reshape(k_cand, 18), axis=1)
-
-            true_thickness = np.minimum(cand_d, np.minimum(min_pair_span, min_sphere_diam))
-            sampled_thickness[thick_cand] = np.where(escaped, np.nan, true_thickness)
-            sampled_thick[thick_cand] = (~escaped) & (true_thickness > max_wall * 1.08)
-
-    wall_p5: Optional[float] = None
-    wall_p95: Optional[float] = None
-    if return_percentiles:
-        valid_t = sampled_thickness[np.isfinite(sampled_thickness) & (sampled_thickness >= 0.05)]
-        if valid_t.size >= 10:
-            wall_p5 = float(np.percentile(valid_t, 5))
-            wall_p95 = float(np.percentile(valid_t, 95))
+    sampled_thickness, sampled_thin, sampled_thick = _measure_walls(
+        mesh, s_centroids, sample_idx, min_wall_mm, max_wall_mm, clearance
+    )
 
     # Map sampled thin/thick flags & thicknesses with SEPARATE tight radii to prevent smearing
     thin_map_radius = min(2.5, float(min_wall_mm) * 1.5) if min_wall_mm is not None else 0.0
@@ -1333,13 +1596,25 @@ def check_wall_thickness(
 
     if min_wall_mm is not None and np.any(full_thin):
         min_thin_cluster_area = max(25.0, float(mesh.area) * 0.0005)
-        raw_thin = np.flatnonzero(full_thin)
-        thin_indices = _filter_small_face_clusters(
-            mesh,
-            raw_thin,
-            min_cluster_area_mm2=min_thin_cluster_area,
-            min_cluster_faces=5,
-        )
+        all_areas = np.asarray(mesh.area_faces, dtype=np.float64)
+        thin_parts: list[np.ndarray] = []
+        for cluster in _get_connected_clusters(mesh, np.flatnonzero(full_thin)):
+            if float(np.sum(all_areas[cluster])) < min_thin_cluster_area:
+                continue
+            # One centroid ray cannot speak for a large triangle: measure those across their whole face
+            large = np.flatnonzero(all_areas[cluster] >= 5.0)
+            if large.size > 0:
+                thin_fraction = np.ones(cluster.size, dtype=np.float64)
+                pts, owners = _triangle_sample_points(mesh, cluster[large])
+                _, thin_pts, _ = _measure_walls(mesh, pts, owners, min_wall_mm, None, None)
+                thin_fraction[large] = thin_pts.reshape(large.size, -1).mean(axis=1)
+                cluster = _confirm_coarse_cluster(
+                    cluster, all_areas, thin_fraction, min_thin_cluster_area
+                )
+                if cluster.size == 0:
+                    continue
+            thin_parts.append(cluster)
+        thin_indices = np.concatenate(thin_parts) if thin_parts else np.empty(0, dtype=np.int64)
         if thin_indices.size > 0:
             thin_area_mm2 = float(np.sum(mesh.area_faces[thin_indices]))
             if thin_area_mm2 >= min_thin_cluster_area:
@@ -1366,7 +1641,7 @@ def check_wall_thickness(
         max_wall = float(max_wall_mm)
         raw_thick = np.flatnonzero(full_thick)
         thick_indices = _filter_small_face_clusters(
-            mesh, raw_thick, min_cluster_area_mm2=40.0, min_cluster_faces=6
+            mesh, raw_thick, min_cluster_area_mm2=40.0
         )
         if thick_indices.size > 0:
             max_measured = float(np.nanmax(face_thickness[thick_indices]))
@@ -1387,8 +1662,6 @@ def check_wall_thickness(
                 )
             )
 
-    if return_percentiles:
-        return defects, wall_p5, wall_p95
     return defects
 
 
@@ -1409,6 +1682,21 @@ def _extract_polygonal(geom: object) -> Optional[Polygon | MultiPolygon]:
             return None
         return polys[0] if len(polys) == 1 else MultiPolygon(polys)
     return None
+
+
+def _merge_close_points(segments: np.ndarray, tolerance: float = 1e-4) -> np.ndarray:
+    """Give segment endpoints within `tolerance` mm identical coordinates.
+
+    polygonize only joins exact matches, and rounding can still split two nearly equal points.
+    """
+    points = segments.reshape(-1, 2)
+    pairs = cKDTree(points).query_pairs(tolerance, output_type="ndarray")
+    links = coo_matrix(
+        (np.ones(len(pairs), dtype=bool), (pairs[:, 0], pairs[:, 1])), shape=(len(points),) * 2
+    )
+    _, labels = connected_components(links, directed=False)
+    _, first = np.unique(labels, return_index=True)
+    return points[first[labels]].reshape(segments.shape)
 
 
 def _slice_mesh_to_2d_polygon(
@@ -1434,7 +1722,7 @@ def _slice_mesh_to_2d_polygon(
         return None
 
     proj_cols = [i for i in range(3) if i != axis_idx]
-    segs_2d = np.asarray(lines, dtype=np.float64)[:, :, proj_cols]
+    segs_2d = _merge_close_points(np.asarray(lines, dtype=np.float64)[:, :, proj_cols])
     seg_lens = np.linalg.norm(segs_2d[:, 1] - segs_2d[:, 0], axis=1)
     segs_2d = segs_2d[seg_lens > 1e-6]
     if len(segs_2d) < 3:
@@ -1445,36 +1733,29 @@ def _slice_mesh_to_2d_polygon(
     except Exception:
         return None
 
-    polys: list[Polygon] = []
-    for poly in raw_polys:
-        try:
-            if not poly.is_valid:
-                poly = poly.buffer(0)
-            poly_clean = _extract_polygonal(poly)
-            if poly_clean is None:
-                continue
-            if isinstance(poly_clean, Polygon):
-                polys.append(poly_clean)
-            else:
-                polys.extend(list(poly_clean.geoms))
-        except Exception:
-            continue
-
-    if not polys:
+    if not raw_polys:
         return None
 
-    polys.sort(key=lambda p: p.area, reverse=True)
-    combined: object = polys[0]
-    for poly in polys[1:]:
-        try:
-            combined = combined.symmetric_difference(poly)
-        except Exception:
-            try:
-                combined = combined.buffer(0).symmetric_difference(poly.buffer(0))
-            except Exception:
-                continue
-
-    if not getattr(combined, "is_valid", True):
+    # polygonize returns every enclosed region, holes included. A region is solid when an odd number
+    # of outlines surround it (even-odd rule).
+    faces = np.array(raw_polys, dtype=object)
+    outlines = shapely.polygons(shapely.get_exterior_ring(faces))
+    for shapes in (faces, outlines):
+        invalid = ~shapely.is_valid(shapes)
+        shapes[invalid] = shapely.buffer(shapes[invalid], 0)
+    face_area = float(np.sum(shapely.area(faces)))
+    if abs(float(shapely.union_all(faces).area) - face_area) <= 1e-6 * face_area:
+        inside, _ = shapely.STRtree(outlines).query(
+            shapely.point_on_surface(faces), predicate="within"
+        )
+        depth = np.bincount(inside, minlength=len(faces))
+        combined = shapely.union_all(faces[depth % 2 == 1])
+    else:
+        # Interpenetrating bodies: regions overlap, so combine the outlines one by one (slower)
+        combined = outlines[0]
+        for outline in outlines[1:]:
+            combined = combined.symmetric_difference(outline)
+    if not combined.is_valid:
         combined = combined.buffer(0)
     return _extract_polygonal(combined)
 
@@ -1526,49 +1807,207 @@ def compute_axis_profile_consistency(
     return consistency_pct, ref_poly, slice_ious
 
 
+def compute_die_profile(
+    mesh: trimesh.Trimesh,
+    max_slices: int = 48,
+) -> tuple[Optional[Polygon | MultiPolygon], float, bool]:
+    """Find the profile a die must produce along Z and how much is then machined away.
+
+    The profile is everything any cross-section covers, because machining only removes metal.
+    Returns (profile, machined-away %, whether any secondary machining is needed).
+    """
+    z_min, z_max = float(mesh.bounds[0][2]), float(mesh.bounds[1][2])
+    length = z_max - z_min
+    if length < 1e-4:
+        return None, 100.0, True
+
+    # Slice between vertex levels so short features on long parts are not stepped over
+    levels = np.unique(np.round(np.asarray(mesh.vertices[:, 2], dtype=np.float64), 3))
+    middles = (levels[1:] + levels[:-1])[np.diff(levels) > 2e-3] / 2.0
+    n_even = max_slices // 3
+    if middles.size > max_slices - n_even:
+        picks = np.linspace(0, middles.size - 1, max_slices - n_even).round().astype(int)
+        middles = middles[picks]
+    even = z_min + (np.arange(n_even) + 0.5) * length / n_even
+    coords = np.unique(np.concatenate([middles, even]))
+
+    sections = [_slice_mesh_to_2d_polygon(mesh, 2, float(z)) for z in coords]
+    solid_sections = [p for p in sections if p is not None]
+    if not solid_sections:
+        return None, 100.0, True
+    # Close hairline gaps left by rounding between sections
+    profile = _extract_polygonal(
+        shapely.union_all(solid_sections).buffer(0.01, join_style="mitre").buffer(-0.01, join_style="mitre")
+    )
+    if profile is None:
+        return None, 100.0, True
+
+    areas = np.array([0.0 if p is None else p.area for p in sections])
+    if mesh.is_volume:
+        volume = float(mesh.volume)
+    else:
+        edges = np.concatenate([[z_min], (coords[1:] + coords[:-1]) / 2.0, [z_max]])
+        volume = float(np.sum(areas * np.diff(edges)))
+    machined_pct = float(np.clip(100.0 * (1.0 - volume / (profile.area * length)), 0.0, 100.0))
+    needs_machining = bool(np.any(profile.area - areas > max(1.0, profile.area * 0.002)))
+    return profile, machined_pct, needs_machining
+
+
+def _polygon_parts(geom: Optional[Polygon | MultiPolygon]) -> list[Polygon]:
+    if geom is None or geom.is_empty:
+        return []
+    return list(geom.geoms) if isinstance(geom, MultiPolygon) else [geom]
+
+
+def _classify_die_profile(profile: Polygon | MultiPolygon) -> str:
+    """Classify a die profile by its voids: Hollow (enclosed), Semi-Hollow (narrow mouth) or Solid."""
+    parts = _polygon_parts(profile)
+    if any(ring for part in parts for ring in part.interiors):
+        return "Hollow"
+    x0, y0, x1, y1 = profile.bounds
+    # Closing the profile by a gap width seals every mouth narrower than it; see what that encloses
+    for gap in np.geomspace(0.25, max(min(x1 - x0, y1 - y0), 0.5), 24):
+        closed = _extract_polygonal(profile.buffer(gap / 2.0).buffer(-gap / 2.0))
+        filled = shapely.union_all([Polygon(p.exterior) for p in _polygon_parts(closed)])
+        voids = _extract_polygonal(filled.difference(profile))
+        if any(void.area > _SEMI_HOLLOW_RATIO * gap**2 for void in _polygon_parts(voids)):
+            return "Semi-Hollow"
+    return "Solid"
+
+
+def _die_wall_ratio(profile: Polygon | MultiPolygon) -> float:
+    """Thickest-to-thinnest ratio of a die profile, measured with inscribed circles."""
+    parts = _polygon_parts(profile)
+    thickest = max(2.0 * float(shapely.maximum_inscribed_circle(p).length) for p in parts)
+
+    def has_thinner_than(width: float) -> bool:
+        # Mitred opening keeps corners intact, so it only removes walls thinner than `width`
+        opened = profile.buffer(-width / 2.0, join_style="mitre").buffer(
+            width / 2.0, join_style="mitre"
+        )
+        lost = _extract_polygonal(profile.difference(opened))
+        return any(p.area > max(width**2, 0.25) for p in _polygon_parts(lost))
+
+    low = 0.1
+    for width in np.geomspace(0.1, max(thickest, 0.2), 40):
+        if has_thinner_than(float(width)):
+            high = float(width)
+            for _ in range(8):
+                middle = (low + high) / 2.0
+                if has_thinner_than(middle):
+                    high = middle
+                else:
+                    low = middle
+            return max(1.0, round(thickest / high, 2))
+        low = float(width)
+    return 1.0
+
+
+def _die_tongues(
+    profile: Polygon | MultiPolygon, max_ratio: float
+) -> tuple[float, float, float, list[Polygon]]:
+    """Find the slender steel tongues a die needs to form the profile's open channels.
+
+    Returns (worst depth-to-gap ratio, its depth, its gap, channels exceeding `max_ratio`).
+    Enclosed voids are formed by a mandrel rather than a tongue, so they are ignored.
+    """
+    worst = (0.0, 0.0, 0.0)
+    exceeding: list[Polygon] = []
+    for part in _polygon_parts(profile):
+        solid = Polygon(part.exterior)
+        x0, y0, x1, y1 = solid.bounds
+        # A channel deeper than it is wide always has a mouth narrower than the profile itself
+        widest = max(min(x1 - x0, y1 - y0), 0.5)
+        n_widths = max(2, math.ceil(math.log(widest / 0.25, 1.12)))
+        for width in np.geomspace(widest, 0.25, n_widths):
+            # Closing by `width` seals every mouth narrower than it, at the mouth's own corners
+            closed = _extract_polygonal(
+                solid.buffer(width / 2.0, join_style="round").buffer(-width / 2.0)
+            )
+            sealed = shapely.union_all([Polygon(p.exterior) for p in _polygon_parts(closed)])
+            # Opening by a hair drops the zero-width slivers rounding leaves along straight walls
+            voids = sealed.difference(solid).buffer(-0.005, join_style="mitre")
+            voids = _extract_polygonal(voids.buffer(0.005, join_style="mitre"))
+            for channel in _polygon_parts(voids):
+                if channel.area < 0.1:
+                    continue
+                mouth = channel.boundary.difference(solid.buffer(5e-3))
+                # The opening can come back in several pieces, so span it by its two farthest points
+                points = shapely.get_coordinates(mouth)
+                if len(points) < 2:
+                    continue
+                spans = np.linalg.norm(points[:, None] - points[None, :], axis=2)
+                i, j = np.unravel_index(int(np.argmax(spans)), spans.shape)
+                start, end = points[i], points[j]
+                gap = float(np.linalg.norm(end - start))
+                if gap < 0.05:
+                    continue
+                along = (end - start) / gap
+                gap += 0.01  # restore what the 0.005 mm wall clearance took off each side
+                offsets = np.asarray(channel.exterior.coords) - start
+                depth = float(np.max(np.abs(offsets[:, 0] * along[1] - offsets[:, 1] * along[0])))
+                if depth < 0.5:
+                    continue
+                ratio = depth / gap
+                # Widest first: on a near tie, report the whole channel and not its narrow end
+                if ratio > worst[0] * 1.02:
+                    worst = (ratio, depth, gap)
+                if round(ratio, 2) > max_ratio:
+                    exceeding.append(channel)
+    return worst[0], worst[1], worst[2], exceeding
+
+
+def _machined_faces(mesh: trimesh.Trimesh, profile: Polygon | MultiPolygon) -> np.ndarray:
+    """Faces that are neither on the extruded outline nor on the two sawn ends."""
+    centers = np.asarray(mesh.triangles_center, dtype=np.float64)
+    normal_z = np.abs(np.asarray(mesh.face_normals, dtype=np.float64)[:, 2])
+    outline = profile.boundary
+    shapely.prepare(outline)
+    on_outline = (normal_z < 0.05) & shapely.dwithin(outline, shapely.points(centers[:, :2]), 0.05)
+    end_distance = np.minimum(
+        np.abs(centers[:, 2] - mesh.bounds[0][2]), np.abs(centers[:, 2] - mesh.bounds[1][2])
+    )
+    on_end = (normal_z > 0.99) & (end_distance < 0.05)
+    return np.flatnonzero(~(on_outline | on_end))
+
+
 def check_extrusion(
     mesh: trimesh.Trimesh,
     max_ccd_mm: float = 250.0,
     max_wall_ratio: float = 4.0,
-    wall_p5: Optional[float] = None,
-    wall_p95: Optional[float] = None,
+    max_tongue_ratio: float = 3.0,
 ) -> tuple[ExtrusionAssessment, list[DefectRegion]]:
-    """Evaluate aluminum extrusion cross-section consistency, CCD, profile type, and wall ratio."""
-    consistency_pct, ref_poly, slice_ious = compute_axis_profile_consistency(
-        mesh, axis_idx=2, n_slices=7
-    )
+    """Evaluate extrusion along Z: machining left over, CCD, profile type, wall and tongue ratios.
 
-    if ref_poly is not None:
-        if isinstance(ref_poly, MultiPolygon):
-            has_holes = any(len(p.interiors) > 0 for p in ref_poly.geoms)
-        else:
-            has_holes = len(ref_poly.interiors) > 0
+    Everything except the leftover machining is judged on the die profile, not the finished part.
+    """
+    consistency_pct, _, _ = compute_axis_profile_consistency(mesh, axis_idx=2, n_slices=7)
+    # More slices can only raise the machined share, so a clear failure needs no detailed pass
+    profile, machined_pct, needs_machining = compute_die_profile(mesh, max_slices=18)
+    if machined_pct <= MAX_EXTRUSION_MACHINING_PCT + 5.0:
+        profile, machined_pct, needs_machining = compute_die_profile(mesh)
 
-        if has_holes:
-            profile_type: str = "Hollow"
-        elif ref_poly.convex_hull.area / max(ref_poly.area, 1e-6) > 1.35:
-            profile_type = "Semi-Hollow"
-        else:
-            profile_type = "Solid"
-
-        ccd_mm = float(shapely.minimum_bounding_radius(ref_poly) * 2.0)
+    if profile is not None:
+        outline = _extract_polygonal(profile.simplify(0.02)) or profile
+        profile_type = _classify_die_profile(outline)
+        ccd_mm = float(shapely.minimum_bounding_radius(profile) * 2.0)
+        wall_ratio = _die_wall_ratio(outline)
+        tongue_ratio, tongue_depth, tongue_gap, channels = _die_tongues(
+            outline, float(max_tongue_ratio)
+        )
+        machined_indices = _machined_faces(mesh, profile)
     else:
         profile_type = "Solid"
         ccd_mm = float(math.hypot(float(mesh.extents[0]), float(mesh.extents[1])))
-
-    if wall_p5 is not None and wall_p95 is not None and wall_p5 > 0.0:
-        wall_ratio = max(1.0, round(float(wall_p95) / max(float(wall_p5), 0.1), 2))
-    else:
         wall_ratio = 1.0
+        tongue_ratio, tongue_depth, tongue_gap, channels = 0.0, 0.0, 0.0, []
+        machined_indices = np.empty(0, dtype=np.int64)
 
-    is_constant = consistency_pct >= 82.0
-    secondary_ops_needed = 82.0 <= consistency_pct < 97.5
+    is_extrudable = machined_pct <= MAX_EXTRUSION_MACHINING_PCT
+    secondary_ops_needed = is_extrudable and needs_machining
 
     defects: list[DefectRegion] = []
-    centroids = np.asarray(mesh.triangles_center, dtype=np.float64)
-    z_min = float(mesh.bounds[0][2])
-    z_max = float(mesh.bounds[1][2])
-    band_half = max((z_max - z_min) / (2.0 * max(len(slice_ious), 1)), 1.0)
+    part_center = [round(float(v), 2) for v in mesh.centroid]
 
     if ccd_mm > float(max_ccd_mm):
         defects.append(
@@ -1584,57 +2023,39 @@ def check_extrusion(
                 threshold_value=round(float(max_ccd_mm), 2),
                 unit="mm",
                 face_indices=[],
-                centroid_mm=[round(float(v), 2) for v in mesh.centroid],
+                centroid_mm=part_center,
             )
         )
 
-    if consistency_pct < 82.0:
-        bad_mask = np.zeros(len(mesh.faces), dtype=bool)
-        for z_c, iou in slice_ious:
-            if iou < 0.85:
-                bad_mask |= np.abs(centroids[:, 2] - z_c) <= band_half
-        bad_indices = np.flatnonzero(bad_mask)
-        defects.append(
-            DefectRegion(
-                id="non_extrudable_profile",
-                defect_type="non_extrudable",
-                severity="critical",
-                summary=(
-                    f"Cross-section consistency is {consistency_pct:.1f}% (< 82% threshold); "
-                    "geometry varies along the extrusion axis and cannot be formed as a pure extrusion."
-                ),
-                measured_value=round(consistency_pct, 1),
-                threshold_value=82.0,
-                unit="%",
-                face_indices=bad_indices.tolist(),
-                centroid_mm=_weighted_centroid(mesh, bad_indices)
-                if bad_indices.size > 0
-                else [round(float(v), 2) for v in mesh.centroid],
+    if not is_extrudable or secondary_ops_needed:
+        if is_extrudable:
+            summary = (
+                f"The profile can be extruded, but {machined_pct:.1f}% of the metal must then be "
+                "removed by secondary CNC machining."
             )
-        )
-    elif secondary_ops_needed:
-        ops_mask = np.zeros(len(mesh.faces), dtype=bool)
-        for z_c, iou in slice_ious:
-            if iou < 0.95:
-                ops_mask |= np.abs(centroids[:, 2] - z_c) <= band_half
-        ops_indices = np.flatnonzero(ops_mask)
+        else:
+            summary = (
+                f"{machined_pct:.1f}% of the extruded metal would have to be machined away "
+                f"(limit {MAX_EXTRUSION_MACHINING_PCT:.0f}%); the shape varies too much along the "
+                "extrusion axis."
+            )
         defects.append(
             DefectRegion(
-                id="extrusion_secondary_ops",
+                id="extrusion_secondary_ops" if is_extrudable else "non_extrudable_profile",
                 defect_type="non_extrudable",
-                severity="info",
-                summary="Base profile is extrudable; localized features require secondary CNC machining.",
-                measured_value=round(consistency_pct, 1),
-                threshold_value=97.5,
+                severity="warning" if is_extrudable else "critical",
+                summary=summary,
+                measured_value=round(machined_pct, 1),
+                threshold_value=MAX_EXTRUSION_MACHINING_PCT,
                 unit="%",
-                face_indices=ops_indices.tolist(),
-                centroid_mm=_weighted_centroid(mesh, ops_indices)
-                if ops_indices.size > 0
-                else [round(float(v), 2) for v in mesh.centroid],
+                face_indices=machined_indices.tolist(),
+                centroid_mm=_weighted_centroid(mesh, machined_indices)
+                if machined_indices.size > 0
+                else part_center,
             )
         )
 
-    if wall_ratio > float(max_wall_ratio):
+    if is_extrudable and wall_ratio > float(max_wall_ratio):
         defects.append(
             DefectRegion(
                 id="extrusion_wall_ratio",
@@ -1648,17 +2069,49 @@ def check_extrusion(
                 threshold_value=round(float(max_wall_ratio), 2),
                 unit=":1",
                 face_indices=[],
-                centroid_mm=[round(float(v), 2) for v in mesh.centroid],
+                centroid_mm=part_center,
+            )
+        )
+
+    if is_extrudable and round(tongue_ratio, 2) > float(max_tongue_ratio):
+        channel_area = shapely.union_all(channels)
+        shapely.prepare(channel_area)
+        centers = np.asarray(mesh.triangles_center, dtype=np.float64)
+        is_wall = np.abs(np.asarray(mesh.face_normals, dtype=np.float64)[:, 2]) < 0.05
+        channel_faces = np.flatnonzero(
+            is_wall & shapely.dwithin(channel_area, shapely.points(centers[:, :2]), 0.05)
+        )
+        channel_faces = np.setdiff1d(channel_faces, machined_indices)
+        defects.append(
+            DefectRegion(
+                id="extrusion_tongue_ratio",
+                defect_type="deep_channel",
+                severity="warning",
+                summary=(
+                    f"A channel {tongue_depth:.1f} mm deep with a {tongue_gap:.1f} mm gap "
+                    f"({tongue_ratio:.2f}:1) exceeds the {float(max_tongue_ratio):.1f}:1 limit; the "
+                    "slender die tongue that forms it may bend or break."
+                ),
+                measured_value=round(tongue_ratio, 2),
+                threshold_value=round(float(max_tongue_ratio), 2),
+                unit=":1",
+                face_indices=channel_faces.tolist(),
+                centroid_mm=_weighted_centroid(mesh, channel_faces)
+                if channel_faces.size > 0
+                else part_center,
             )
         )
 
     assessment = ExtrusionAssessment(
-        is_constant_cross_section=is_constant,
+        is_constant_cross_section=is_extrudable,
         profile_consistency_pct=round(consistency_pct, 1),
+        machined_away_pct=round(machined_pct, 1),
         profile_type=profile_type,  # type: ignore[arg-type]
         circumscribing_circle_mm=round(ccd_mm, 2),
         max_ccd_mm=round(float(max_ccd_mm), 2),
         wall_thickness_ratio=wall_ratio,
+        tongue_ratio=round(tongue_ratio, 2),
+        max_tongue_ratio=round(float(max_tongue_ratio), 2),
         secondary_ops_needed=secondary_ops_needed,
     )
     return assessment, defects
