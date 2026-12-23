@@ -217,7 +217,7 @@ class AIReviewRequest(BaseModel):
     process_id: str
     overrides: Optional[CustomOverrides] = None
     mode: Literal["cloud", "local"] = "cloud"
-    user_notes: Optional[str] = None
+    user_notes: Optional[str] = Field(default=None, max_length=500)
 
 
 class CADFeatureStep(BaseModel):

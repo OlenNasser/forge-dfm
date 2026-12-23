@@ -7,7 +7,13 @@ from typing import Any, Callable, Optional
 
 from dotenv import load_dotenv
 
+from backend.app.agents import budget
+
 load_dotenv()
+
+# Bounds the cost of one call: thinking counts as output, so this leaves room for both
+MAX_OUTPUT_TOKENS = 12_000
+GEMINI_TIMEOUT_MS = 90_000
 
 
 class LLMClientError(RuntimeError):
@@ -62,7 +68,23 @@ def _get_gemini_client():
         raise LLMClientError(
             "google-genai package is not installed. Run: pip install google-genai"
         ) from exc
-    return genai.Client(api_key=api_key)
+    return genai.Client(api_key=api_key, http_options={"timeout": GEMINI_TIMEOUT_MS})
+
+
+def _call_gemini(client: Any, model_name: str, contents: Any, config: Any, prompt_chars: int) -> Any:
+    """Make one Gemini call within the spending caps."""
+    try:
+        # Three characters a token overestimates the input, which keeps the reservation safe
+        reservation = budget.reserve(model_name, prompt_chars // 3 + 500, MAX_OUTPUT_TOKENS)
+    except budget.BudgetExceededError as exc:
+        raise LLMClientError(str(exc)) from exc
+    try:
+        resp = client.models.generate_content(model=model_name, contents=contents, config=config)
+    except Exception as exc:
+        # The reservation stays counted: a call that timed out may still be billed
+        raise LLMClientError(f"Gemini API error ({model_name}): {exc}") from exc
+    budget.settle(reservation, model_name, getattr(resp, "usage_metadata", None))
+    return resp
 
 
 def _generate_local_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
@@ -121,15 +143,11 @@ def generate_json(
         system_instruction=system_prompt,
         response_mime_type="application/json",
         temperature=0.2,
+        max_output_tokens=MAX_OUTPUT_TOKENS,
     )
-    try:
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=user_prompt,
-            config=config,
-        )
-    except Exception as exc:
-        raise LLMClientError(f"Gemini API error ({model_name}): {exc}") from exc
+    resp = _call_gemini(
+        client, model_name, user_prompt, config, len(system_prompt) + len(user_prompt)
+    )
 
     return _extract_json_dict(getattr(resp, "text", "") or "")
 
@@ -162,6 +180,7 @@ def generate_json_with_tools(
         system_instruction=system_prompt,
         tools=tool_config,
         temperature=0.2,
+        max_output_tokens=MAX_OUTPUT_TOKENS,
     )
 
     contents: list[Any] = [user_prompt]
@@ -169,14 +188,8 @@ def generate_json_with_tools(
     last_text = ""
 
     for _ in range(max_tool_calls + 2):
-        try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config=config,
-            )
-        except Exception as exc:
-            raise LLMClientError(f"Gemini tool-calling error ({model_name}): {exc}") from exc
+        prompt_chars = len(system_prompt) + len(str(declarations)) + sum(len(str(c)) for c in contents)
+        resp = _call_gemini(client, model_name, contents, config, prompt_chars)
 
         function_calls = getattr(resp, "function_calls", None) or []
         if not function_calls:

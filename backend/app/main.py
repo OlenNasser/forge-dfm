@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from backend.app.agents.llm_client import LLMClientError
+from backend.app.agents.llm_client import LLMClientError, get_model_name
 from backend.app.agents.orchestrator import run_ai_review_board
 from backend.app.kernel.engine import (
     analyze_mesh,
@@ -63,7 +63,14 @@ MESH_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 _KERNEL_LOCK = threading.Lock()
 
-AI_RATE_LIMIT_MAX = 20
+AI_RATE_LIMIT_MAX = int(os.getenv("FORGEDFM_AI_REVIEWS_PER_HOUR", "20"))
+# Behind a proxy such as Azure every visitor seems to share its address; it adds the real one last
+TRUST_PROXY = os.getenv("FORGEDFM_TRUST_PROXY", "") == "1"
+MAX_UPLOAD_MB = int(os.getenv("FORGEDFM_MAX_UPLOAD_MB", "250"))
+
+# Finished cloud reviews, so asking the same question about the same part again costs nothing
+MAX_REVIEWS = 32
+_REVIEW_CACHE: OrderedDict[str, tuple[AIReviewResponse, Optional[dict[str, Any]]]] = OrderedDict()
 AI_RATE_LIMIT_WINDOW_S = 3600.0
 _AI_RATE_LIMIT_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 
@@ -270,9 +277,17 @@ def _add_to_cache(entry: dict[str, Any]) -> str:
         return mesh_id
 
 
+def _read_upload(file: UploadFile) -> bytes:
+    if file.size is not None and file.size > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(
+            status_code=413, detail=f"This file is too large. The limit is {MAX_UPLOAD_MB} MB."
+        )
+    return file.file.read()
+
+
 @app.post("/api/upload", response_model=UploadResponse)
 def upload_part(file: UploadFile = File(...)) -> UploadResponse:
-    file_bytes = file.file.read()
+    file_bytes = _read_upload(file)
     filename = file.filename or "uploaded_part.stl"
 
     # Same bytes give the same mesh, so a part that is still cached need not be loaded again
@@ -369,7 +384,7 @@ def analyze_file(
                 detail=f"Invalid overrides_json: {exc.errors()}",
             ) from exc
 
-    file_bytes = file.file.read()
+    file_bytes = _read_upload(file)
     filename = file.filename or "uploaded_part.stl"
 
     try:
@@ -400,9 +415,20 @@ def shootout(req: ShootoutRequest) -> ShootoutResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _client_ip(request: Request) -> str:
+    if TRUST_PROXY:
+        # Only the last entry is the proxy's own; visitors can put anything in the ones before it
+        address = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+        if address.count(":") == 1:  # IPv4 with a port
+            address = address.split(":")[0]
+        if address:
+            return address
+    return (request.client.host if request.client else None) or "unknown"
+
+
 def _check_ai_rate_limit(request: Request) -> None:
-    """Enforce max 20 AI reviews/hour per client IP in memory."""
-    client_ip = (request.client.host if request.client else None) or "unknown"
+    """Limit AI reviews per hour for each visitor, in memory."""
+    client_ip = _client_ip(request)
     now = time.monotonic()
     bucket = _AI_RATE_LIMIT_BUCKETS[client_ip]
     while bucket and (now - bucket[0]) >= AI_RATE_LIMIT_WINDOW_S:
@@ -429,6 +455,37 @@ def _register_patched_mesh(
     )
 
 
+def _review_key(req: AIReviewRequest, mesh: trimesh.Trimesh, step_bytes: Optional[bytes]) -> str:
+    """Identify everything that decides a review's content."""
+    question = [
+        req.process_id,
+        req.overrides.model_dump() if req.overrides else None,
+        (req.user_notes or "").strip(),
+        get_model_name(req.mode),
+    ]
+    digest = hashlib.sha256(json.dumps(question).encode())
+    digest.update(step_bytes or b"no step")
+    digest.update(mesh.vertices.tobytes())
+    return digest.hexdigest()
+
+
+def _save_review(key: str, review: AIReviewResponse) -> None:
+    with _CACHE_LOCK:
+        patch = review.verified_patch
+        entry = dict(MESH_CACHE[patch.patched_mesh_id]) if patch else None
+        _REVIEW_CACHE[key] = (review, entry)
+        while len(_REVIEW_CACHE) > MAX_REVIEWS:
+            _REVIEW_CACHE.popitem(last=False)
+
+
+def _reuse_review(review: AIReviewResponse, patch_entry: Optional[dict[str, Any]]) -> AIReviewResponse:
+    """Return a saved review, loading its patched part again in case it was dropped meanwhile."""
+    if review.verified_patch is None or patch_entry is None:
+        return review
+    patch = review.verified_patch.model_copy(update={"patched_mesh_id": _add_to_cache(patch_entry)})
+    return review.model_copy(update={"verified_patch": patch})
+
+
 @app.post("/api/ai-review", response_model=AIReviewResponse)
 def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
     if req.process_id not in PROFILES_BY_ID:
@@ -440,11 +497,18 @@ def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
     with _KERNEL_LOCK:
         cached_mesh = cached["mesh"].copy()
     step_bytes = cached.get("step_bytes")
+    review_key = _review_key(req, cached_mesh, step_bytes)
+    if req.mode == "cloud":
+        with _CACHE_LOCK:
+            saved = _REVIEW_CACHE.get(review_key)
+        if saved is not None:
+            return _reuse_review(*saved)
+
     # Counted only once the request is valid, so a reloaded part does not use up a review
     _check_ai_rate_limit(request)
 
     try:
-        return run_ai_review_board(
+        review = run_ai_review_board(
             mesh=cached_mesh,
             filename=filename,
             process_id=req.process_id,
@@ -455,6 +519,9 @@ def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
             step_bytes=step_bytes,
             register_patched_mesh=_register_patched_mesh,
         )
+        if req.mode == "cloud":
+            _save_review(review_key, review)
+        return review
     except LLMClientError as exc:
         status_code = 503 if req.mode == "local" else 502
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
