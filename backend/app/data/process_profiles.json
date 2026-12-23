@@ -46,7 +46,7 @@
           "label": "Build Plate X/Y Size",
           "min": 180,
           "max": 500,
-          "step": 10,
+          "step": 4,
           "default": 256,
           "unit": "mm"
         }
@@ -199,7 +199,7 @@
           "label": "Max Flute / Cut Depth",
           "min": 12.0,
           "max": 75.0,
-          "step": 3.0,
+          "step": 1.0,
           "default": 38.0,
           "unit": "mm"
         },

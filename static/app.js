@@ -24,6 +24,10 @@ const state = {
   selectedDefectId: null,
   isUploading: false,
   isAnalyzing: false,
+  isReviewing: false,
+  shootoutRun: 0,
+  analyzedSettings: null, // settings the shown results were computed with
+  loadedPrompt: "",
 };
 
 // ---------------------------------------------------------------------------
@@ -59,7 +63,7 @@ const el = {
   analyzeSpinner: document.getElementById("analyzeSpinner"),
   analyzeBtnLabel: document.getElementById("analyzeBtnLabel"),
 
-  viewportSection: document.getElementById("viewportSection"),
+  dropHint: document.getElementById("dropHint"),
   threeContainer: document.getElementById("threeContainer"),
   wireframeBtn: document.getElementById("wireframeBtn"),
   gridBtn: document.getElementById("gridBtn"),
@@ -68,12 +72,14 @@ const el = {
   resetViewBtn: document.getElementById("resetViewBtn"),
   emptyViewportOverlay: document.getElementById("emptyViewportOverlay"),
   errorBanner: document.getElementById("errorBanner"),
+  errorTitle: document.getElementById("errorTitle"),
   errorMessage: document.getElementById("errorMessage"),
   dismissErrorBtn: document.getElementById("dismissErrorBtn"),
   statusBarDot: document.getElementById("statusBarDot"),
   statusBarText: document.getElementById("statusBarText"),
 
   readyStatusPrompt: document.getElementById("readyStatusPrompt"),
+  readyStatusText: document.getElementById("readyStatusText"),
   verdictPill: document.getElementById("verdictPill"),
   orientationReadout: document.getElementById("orientationReadout"),
   scoreBadge: document.getElementById("scoreBadge"),
@@ -125,6 +131,8 @@ const COLOR_DIMMED = new THREE.Color("#64748b");
 
 let scene, camera, renderer, controls;
 let gridHelper = null;
+let axesHelper = null;
+let viewerReady = false;
 let headlampLight = null;
 let currentMeshGroup = null;
 let currentMeshObject = null;
@@ -195,10 +203,10 @@ function initThree() {
   }
   scene.add(gridHelper);
 
-  // Subtle XYZ axes triad at origin
-  const axes = new THREE.AxesHelper(28);
-  axes.position.z = 0.05;
-  scene.add(axes);
+  // Subtle XYZ axes triad, moved beside the part once one is loaded
+  axesHelper = new THREE.AxesHelper(28);
+  axesHelper.position.z = 0.05;
+  scene.add(axesHelper);
 
   // Focus marker sphere for selected defect centroid
   const markerGeo = new THREE.SphereGeometry(2.2, 20, 20);
@@ -224,6 +232,7 @@ function initThree() {
     }
   });
   resizeObserver.observe(el.threeContainer);
+  viewerReady = true;
 
   animate();
 }
@@ -283,9 +292,11 @@ function clearPullArrows() {
     });
     pullArrowsGroup = null;
   }
-  if (el.partingLineLegend) {
-    el.partingLineLegend.classList.add("hidden");
-  }
+  syncPullArrowLegend();
+}
+
+function syncPullArrowLegend() {
+  el.partingLineLegend.classList.toggle("hidden", !pullArrowsGroup || !state.showPartingLine);
 }
 
 function build3DArrow(origin, direction, length, radius, colorHex) {
@@ -321,7 +332,7 @@ function build3DArrow(origin, direction, length, radius, colorHex) {
 
 function renderPullArrows(pullArrows) {
   clearPullArrows();
-  if (!Array.isArray(pullArrows) || pullArrows.length === 0) return;
+  if (!viewerReady || !Array.isArray(pullArrows) || pullArrows.length === 0) return;
 
   const bbox = currentMeshObject?.geometry?.boundingBox;
   const size = new THREE.Vector3();
@@ -330,9 +341,9 @@ function renderPullArrows(pullArrows) {
   } else {
     size.set(100, 100, 100);
   }
-  const diag = Math.max(size.length(), 10);
+  const diag = Math.max(size.length(), 0.5);
 
-  const mainLen = Math.max(8, diag * 0.22);
+  const mainLen = diag * 0.22;
   const mainRadius = mainLen * 0.055;
   const sideLen = mainLen * 0.65;
   const sideRadius = sideLen * 0.055;
@@ -358,9 +369,7 @@ function renderPullArrows(pullArrows) {
   pullArrowsGroup.visible = state.showPartingLine;
   scene.add(pullArrowsGroup);
 
-  if (el.partingLineLegend) {
-    el.partingLineLegend.classList.remove("hidden");
-  }
+  syncPullArrowLegend();
 }
 
 /**
@@ -420,6 +429,16 @@ function b64ToTypedArray(b64, Ctor) {
 }
 
 function renderAnalyzedMesh(meshData, defects = []) {
+  const verts = b64ToTypedArray(meshData?.vertices_b64, Float32Array);
+  const faces = b64ToTypedArray(meshData?.faces_b64, Uint32Array);
+  const faceCount = Number(meshData?.face_count || Math.floor(faces.length / 3));
+  if (verts.length === 0 || faceCount === 0) {
+    throw new Error("Server returned an empty mesh payload.");
+  }
+  state.selectedDefectId = null;
+  if (!viewerReady) return;
+
+  const previousSphere = currentMeshObject?.geometry.boundingSphere?.clone() || null;
   clearPullArrows();
   if (currentMeshGroup) {
     scene.remove(currentMeshGroup);
@@ -436,14 +455,6 @@ function renderAnalyzedMesh(meshData, defects = []) {
     currentCreaseLines = null;
   }
   focusMarker.visible = false;
-  state.selectedDefectId = null;
-
-  const verts = b64ToTypedArray(meshData?.vertices_b64, Float32Array);
-  const faces = b64ToTypedArray(meshData?.faces_b64, Uint32Array);
-  const faceCount = Number(meshData?.face_count || Math.floor(faces.length / 3));
-  if (verts.length === 0 || faceCount === 0) {
-    throw new Error("Server returned an empty mesh payload.");
-  }
 
   // 1. Build non-indexed BufferGeometry directly from TypedArrays (zero toNonIndexed overhead)
   const posArray = new Float32Array(faceCount * 9);
@@ -502,39 +513,157 @@ function renderAnalyzedMesh(meshData, defects = []) {
   scene.add(currentMeshGroup);
 
   el.emptyViewportOverlay.classList.add("hidden");
-  fitCameraToMesh(geometry);
+  fitSceneToMesh(geometry);
+
+  // Re-analyzing the same part in the same position keeps the user's view
+  const sphere = geometry.boundingSphere;
+  const tolerance = sphere.radius * 0.001;
+  const unchanged =
+    previousSphere &&
+    previousSphere.center.distanceTo(sphere.center) < tolerance &&
+    Math.abs(previousSphere.radius - sphere.radius) < tolerance;
+  if (!unchanged) animateCameraTo(defaultTarget, defaultCameraPos, 500);
 }
 
-function fitCameraToMesh(geometry) {
+/** Size the grid, axes, marker and default camera to the part, whether 2 mm or 5 m across. */
+function fitSceneToMesh(geometry) {
   const sphere = geometry.boundingSphere;
   if (!sphere) return;
 
   const center = sphere.center.clone();
-  const radius = Math.max(sphere.radius, 10);
-  const fovRad = THREE.MathUtils.degToRad(camera.fov);
-  const distance = (radius / Math.sin(fovRad / 2)) * 1.15;
+  const radius = Math.max(sphere.radius, 0.5);
+  // Use the narrower of the two viewing angles, so the part also fits a tall, narrow window
+  const halfV = THREE.MathUtils.degToRad(camera.fov) / 2;
+  const halfH = Math.atan(Math.tan(halfV) * camera.aspect);
+  const distance = (radius / Math.sin(Math.min(halfV, halfH))) * 1.15;
 
   const viewDir = new THREE.Vector3(0.75, -0.85, 0.65).normalize();
   defaultTarget.copy(center);
   defaultCameraPos.copy(center).addScaledVector(viewDir, distance);
 
-  // Scale focus marker proportionally to part size
-  const markerScale = Math.max(0.4, Math.min(2.5, radius * 0.035));
-  focusMarker.scale.setScalar(markerScale);
+  camera.near = distance / 1000;
+  camera.far = distance * 100;
+  camera.updateProjectionMatrix();
 
-  animateCameraTo(defaultTarget, defaultCameraPos, 500);
+  focusMarker.scale.setScalar(radius * 0.02);
+
+  // Grid is 300 mm at scale 1; pick the smallest round size that comfortably holds the part
+  const box = geometry.boundingBox;
+  const widest = Math.max(box.max.x - box.min.x, box.max.y - box.min.y);
+  const gridScales = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50];
+  const gridScale = gridScales.find((k) => 300 * k >= widest * 2) ?? 100;
+  gridHelper.scale.setScalar(gridScale);
+  gridHelper.position.z = -0.001 * radius;
+
+  // Beside the part's corner rather than inside it
+  axesHelper.scale.setScalar((radius * 0.35) / 28);
+  axesHelper.position.set(box.min.x - radius * 0.15, box.min.y - radius * 0.15, 0);
 }
 
 // ---------------------------------------------------------------------------
 // Error Toast Helpers
 // ---------------------------------------------------------------------------
-function showError(message) {
+function showError(message, title = "Something went wrong") {
+  el.errorTitle.textContent = title;
   el.errorMessage.textContent = message;
   el.errorBanner.classList.remove("hidden");
 }
 
 function hideError() {
   el.errorBanner.classList.add("hidden");
+}
+
+// ---------------------------------------------------------------------------
+// Shared Helpers
+// ---------------------------------------------------------------------------
+function escapeHtml(raw) {
+  return String(raw ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/** Readable message from a failed response, whether JSON, validation errors or plain text. */
+async function readErrorDetail(res) {
+  const text = await res.text().catch(() => "");
+  try {
+    const detail = JSON.parse(text).detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      return detail.map((d) => `${(d.loc || []).slice(1).join(" ")}: ${d.msg}`).join("; ");
+    }
+  } catch {
+    // Not JSON: fall through to the raw text
+  }
+  return text && text.length < 300 && !text.trimStart().startsWith("<")
+    ? text
+    : `The server returned an error (HTTP ${res.status}).`;
+}
+
+function friendlyError(err, fallback) {
+  // fetch() reports an unreachable server only as a bare TypeError
+  if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) {
+    return "Could not reach the ForgeDFM server. Check that it is running, then try again.";
+  }
+  return err?.message || fallback;
+}
+
+function formatDuration(ms) {
+  const value = Math.max(0, Number(ms) || 0);
+  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
+}
+
+function formatVolume(cm3) {
+  if (cm3 === undefined || cm3 === null) return "—";
+  const value = Number(cm3);
+  if (value >= 10) return `${value.toFixed(1)} cm³`;
+  if (value >= 0.1) return `${value.toFixed(2)} cm³`;
+  return `${(value * 1000).toFixed(1)} mm³`;
+}
+
+function formatSetting(value, unit) {
+  if (unit === "ratio") return `${value} : 1`;
+  if (Number(value) === 1 && /s$/.test(unit || "")) return `${value} ${unit.slice(0, -1)}`;
+  return `${value} ${unit || ""}`.trim();
+}
+
+async function uploadFile(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const res = await fetch("/api/upload", { method: "POST", body: formData });
+  if (!res.ok) throw new Error(await readErrorDetail(res));
+  return res.json();
+}
+
+/**
+ * POST a request about the current part. The server keeps only recent parts in memory and forgets
+ * them on restart, so if it no longer has this one, send the file again and retry once.
+ */
+async function postForCurrentPart(url, body) {
+  const send = () =>
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mesh_id: state.currentMeshId, ...body }),
+    });
+
+  const requestedId = state.currentMeshId;
+  const res = await send();
+  if (res.ok) return res.json();
+
+  const detail = await readErrorDetail(res);
+  const forgotten = res.status === 404 && detail.startsWith("Cached mesh not found");
+  if (!forgotten || state.currentMeshId !== requestedId) throw new Error(detail);
+  if (state.originalMeshId || !state.currentFile) {
+    throw new Error("The server no longer has this patched part. Switch back to the original and run the AI review again.");
+  }
+  const data = await uploadFile(state.currentFile);
+  if (state.currentMeshId !== requestedId) throw new Error("Another part was opened.");
+  state.currentMeshId = data.mesh_id;
+  const retry = await send();
+  if (!retry.ok) throw new Error(await readErrorDetail(retry));
+  return retry.json();
 }
 
 // ---------------------------------------------------------------------------
@@ -557,7 +686,7 @@ async function loadProfiles() {
       selectProfile(profiles[0].id);
     }
   } catch (err) {
-    showError(`Failed to load process profiles: ${err.message}`);
+    showError(friendlyError(err, "Unexpected error."), "Could not load the process list");
   }
 }
 
@@ -595,12 +724,6 @@ function selectProfile(profileId) {
   el.processSelect.value = profileId;
   el.processCategoryTag.textContent = profile.category || "custom";
 
-  if (Array.isArray(profile.envelope_mm) && profile.envelope_mm.length === 3) {
-    el.processEnvelopeInfo.textContent = `Envelope: ${profile.envelope_mm.join(" × ")} mm`;
-  } else {
-    el.processEnvelopeInfo.textContent = "Envelope: —";
-  }
-
   // Show/hide Allow Part Flips based on supports_flips
   if (profile.supports_flips) {
     el.flipsControlWrapper.classList.remove("hidden");
@@ -619,6 +742,37 @@ function selectProfile(profileId) {
     state.sliderValues[s.key] = s.default;
   }
   renderSliders(sliders);
+  renderEnvelope();
+  syncStaleNotice();
+}
+
+function renderEnvelope() {
+  const envelope = state.profilesById.get(state.selectedProfileId)?.envelope_mm;
+  if (!Array.isArray(envelope) || envelope.length !== 3) {
+    el.processEnvelopeInfo.textContent = "Envelope: —";
+    return;
+  }
+  const plate = state.sliderValues.build_plate_xy_mm;
+  const dims = plate ? [plate, plate, envelope[2]] : envelope;
+  el.processEnvelopeInfo.textContent = `Envelope: ${dims.join(" × ")} mm`;
+}
+
+/** Settings that decide the analysis result, as one comparable string. */
+function currentSettingsKey() {
+  return JSON.stringify([state.selectedProfileId, buildOverridesPayload()]);
+}
+
+/** Tell the user when the results on screen no longer match the chosen settings. */
+function syncStaleNotice() {
+  if (!state.currentMeshId) return;
+  if (!state.currentReport) {
+    el.readyStatusText.textContent = state.loadedPrompt;
+    el.readyStatusPrompt.classList.remove("hidden");
+    return;
+  }
+  el.readyStatusText.textContent =
+    "Settings changed — these results are from the previous settings. Click Analyze Part to update.";
+  el.readyStatusPrompt.classList.toggle("hidden", state.analyzedSettings === currentSettingsKey());
 }
 
 function renderSliders(sliders) {
@@ -643,8 +797,8 @@ function renderSliders(sliders) {
     label.htmlFor = `slider-${slider.key}`;
 
     const readout = document.createElement("span");
-    readout.className = "font-mono text-[11px] text-sky-400";
-    readout.textContent = `${val} ${slider.unit || ""}`.trim();
+    readout.className = "shrink-0 whitespace-nowrap font-mono text-[11px] text-sky-400";
+    readout.textContent = formatSetting(val, slider.unit);
 
     header.appendChild(label);
     header.appendChild(readout);
@@ -661,12 +815,14 @@ function renderSliders(sliders) {
     input.addEventListener("input", () => {
       const parsed = Number(input.value);
       state.sliderValues[slider.key] = parsed;
-      readout.textContent = `${parsed} ${slider.unit || ""}`.trim();
+      readout.textContent = formatSetting(parsed, slider.unit);
+      renderEnvelope();
+      syncStaleNotice();
     });
 
     const boundsRow = document.createElement("div");
     boundsRow.className = "flex justify-between text-[10px] font-mono text-slate-500";
-    boundsRow.innerHTML = `<span>${slider.min} ${slider.unit || ""}</span><span>${slider.max} ${slider.unit || ""}</span>`;
+    boundsRow.innerHTML = `<span>${formatSetting(slider.min, slider.unit)}</span><span>${formatSetting(slider.max, slider.unit)}</span>`;
 
     wrapper.appendChild(header);
     wrapper.appendChild(input);
@@ -699,7 +855,7 @@ async function loadSampleList() {
       el.sampleSelect.appendChild(opt);
     }
   } catch (err) {
-    showError(`Failed to list sample parts: ${err.message}`);
+    showError(friendlyError(err, "Unexpected error."), "Could not load the sample list");
   }
 }
 
@@ -720,17 +876,24 @@ function setBusyUI(isBusy, labelText = "Analyze Part") {
   if (el.shootoutBtn) {
     el.shootoutBtn.disabled = isBusy || !state.currentMeshId;
   }
-  if (el.runAiReviewBtn) {
-    el.runAiReviewBtn.disabled = isBusy || !state.currentMeshId;
-  }
+  el.uploadBtn.disabled = isBusy;
+  el.sampleSelect.disabled = isBusy;
+  el.runAiReviewBtn.disabled = isBusy || state.isReviewing || !state.currentMeshId;
+  el.previewPatchedBtn.disabled = isBusy;
+  el.switchBackOriginalBtn.disabled = isBusy;
   el.analyzeSpinner.classList.toggle("hidden", !isBusy);
   el.analyzeBtnLabel.textContent = isBusy ? labelText : "Analyze Part";
 }
 
+function showActiveFileName() {
+  const name = `${state.originalMeshId ? "Patched: " : ""}${state.currentFile?.name || "No file loaded"}`;
+  el.activeFileName.textContent = name;
+  el.activeFileName.title = name;
+}
+
 function setCurrentFile(file) {
   state.currentFile = file;
-  el.activeFileName.textContent = file.name;
-  el.activeFileName.title = file.name;
+  showActiveFileName();
   el.activeFileDot.classList.remove("bg-slate-600");
   el.activeFileDot.classList.add("bg-emerald-400");
 }
@@ -738,8 +901,10 @@ function setCurrentFile(file) {
 function resetScorecardForLoadedPart(uploadData) {
   state.currentReport = null;
   state.selectedDefectId = null;
+  state.analyzedSettings = null;
+  state.loadedPrompt = "Part loaded — select process & orientation, then click Analyze Part.";
+  syncStaleNotice();
 
-  el.readyStatusPrompt.classList.remove("hidden");
   el.verdictPill.textContent = "PART LOADED";
   el.verdictPill.className =
     "inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-sky-500/15 text-sky-300 border border-sky-500/40";
@@ -752,8 +917,7 @@ function resetScorecardForLoadedPart(uploadData) {
   const bboxStr = bbox.length === 3 ? bbox.map((v) => Number(v).toFixed(1)).join(" × ") : "—";
   el.metricBBox.textContent = bboxStr;
   el.metricBBox.title = `${bboxStr} mm`;
-  el.metricVolume.textContent =
-    uploadData.volume_cm3 !== undefined ? `${Number(uploadData.volume_cm3).toFixed(1)} cm³` : "—";
+  el.metricVolume.textContent = formatVolume(uploadData.volume_cm3);
   el.metricTriangles.textContent =
     uploadData.triangle_count !== undefined
       ? Number(uploadData.triangle_count).toLocaleString()
@@ -762,7 +926,7 @@ function resetScorecardForLoadedPart(uploadData) {
   el.assessmentTitle.textContent = "Process Assessment";
   el.assessmentBadge.textContent = "—";
   el.assessmentBadge.className =
-    "text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700";
+    "shrink-0 whitespace-nowrap text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700";
   el.assessmentSubtitle.textContent = "Select process & orientation, then click Analyze Part";
   el.assessmentBody.innerHTML = "";
 
@@ -774,51 +938,35 @@ function resetScorecardForLoadedPart(uploadData) {
   `;
 }
 
+/** Open a CAD file. If it fails, the part already on screen stays loaded. Returns success. */
 async function uploadCadFile(file) {
-  if (!file || state.isUploading || state.isAnalyzing) return;
-  hideError();
-  setCurrentFile(file);
-  state.isUploading = true;
-  state.currentMeshId = null;
-  state.originalMeshId = null;
-  state.lastVerifiedPatch = null;
-  if (el.switchBackOriginalBtn) {
-    el.switchBackOriginalBtn.classList.add("hidden");
+  if (!file) return false;
+  if (state.isUploading || state.isAnalyzing) {
+    showError("Please wait for the current step to finish, then open the file again.", "Still working");
+    return false;
   }
+  hideError();
+  state.isUploading = true;
   setBusyUI(true, "Loading 3D geometry…");
-  setStatusBar("Loading 3D geometry…", "busy");
+  setStatusBar(`Loading ${file.name}…`, "busy");
 
   const t0 = performance.now();
   try {
-    const formData = new FormData();
-    formData.append("file", file);
-
-    const res = await fetch("/api/upload", {
-      method: "POST",
-      body: formData,
-    });
-
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      try {
-        const errBody = await res.json();
-        detail = errBody.detail || JSON.stringify(errBody);
-      } catch {
-        detail = (await res.text()) || detail;
-      }
-      throw new Error(detail);
-    }
-
-    const data = await res.json();
-    state.currentMeshId = data.mesh_id;
+    const data = await uploadFile(file);
     renderAnalyzedMesh(data.mesh, []);
+    state.currentMeshId = data.mesh_id;
+    state.originalMeshId = null;
+    el.switchBackOriginalBtn.classList.add("hidden");
+    setCurrentFile(file);
+    clearAiReview();
     resetScorecardForLoadedPart(data);
-    const loadMs = Math.round(performance.now() - t0);
-    setStatusBar(`Loaded (${Number(data.triangle_count).toLocaleString()} tris) in ${loadMs} ms`, "ready");
+    const tris = Number(data.triangle_count).toLocaleString();
+    setStatusBar(`Loaded (${tris} tris) in ${formatDuration(performance.now() - t0)}`, "ready");
+    return true;
   } catch (err) {
-    state.currentMeshId = null;
-    setStatusBar("Upload failed", "error");
-    showError(err.message || "Failed to load CAD geometry.");
+    setStatusBar("Could not open file", "error");
+    showError(friendlyError(err, "Failed to load CAD geometry."), `Could not open ${file.name}`);
+    return false;
   } finally {
     state.isUploading = false;
     setBusyUI(false);
@@ -828,33 +976,34 @@ async function uploadCadFile(file) {
 async function fetchAndLoadSample(filename) {
   if (!filename || state.isUploading || state.isAnalyzing) return;
   hideError();
-  const sampleMeta = state.samplesByFilename?.get(filename) || null;
   state.isUploading = true;
   setBusyUI(true, "Loading 3D geometry…");
   setStatusBar(`Fetching ${filename}…`, "busy");
 
+  let file;
   try {
     const res = await fetch(`/api/samples/${encodeURIComponent(filename)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status} downloading ${filename}`);
-    const blob = await res.blob();
-    const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
-    state.isUploading = false;
-    await uploadCadFile(file);
-
-    if (sampleMeta) {
-      if (sampleMeta.recommended_process && state.profilesById.has(sampleMeta.recommended_process)) {
-        el.processSelect.value = sampleMeta.recommended_process;
-        selectProfile(sampleMeta.recommended_process);
-      }
-      if (sampleMeta.description) {
-        setStatusBar(sampleMeta.description, "ready");
-      }
-    }
+    if (!res.ok) throw new Error(await readErrorDetail(res));
+    file = new File([await res.blob()], filename);
   } catch (err) {
-    state.isUploading = false;
     setBusyUI(false);
     setStatusBar("Sample load failed", "error");
-    showError(`Could not load sample "${filename}": ${err.message}`);
+    showError(friendlyError(err, "Download failed."), `Could not open ${filename}`);
+    el.sampleSelect.value = "";
+    return;
+  } finally {
+    state.isUploading = false;
+  }
+
+  if (!(await uploadCadFile(file))) {
+    el.sampleSelect.value = "";
+    return;
+  }
+  const sample = state.samplesByFilename?.get(filename);
+  if (sample?.recommended_process) selectProfile(sample.recommended_process);
+  if (sample?.description) {
+    state.loadedPrompt = sample.description;
+    syncStaleNotice();
   }
 }
 
@@ -917,15 +1066,16 @@ function buildOverridesPayload() {
   return overrides;
 }
 
+/** Analyze the current part with the chosen settings. Returns success. */
 async function runAnalysis() {
-  if (state.isAnalyzing || state.isUploading) return;
+  if (state.isAnalyzing || state.isUploading) return false;
   if (!state.currentMeshId) {
-    showError("Please open a .STL or .STEP file or pick a sample part first.");
-    return;
+    showError("Open a .STL or .STEP file, or pick a sample part first.", "No part loaded");
+    return false;
   }
   if (!state.selectedProfileId) {
-    showError("Please select a manufacturing process profile.");
-    return;
+    showError("Please select a manufacturing process.", "No process selected");
+    return false;
   }
 
   hideError();
@@ -933,46 +1083,29 @@ async function runAnalysis() {
   setBusyUI(true, "Analyzing geometry…");
   setStatusBar("Running DFM checks…", "busy");
 
+  // Taken now: the sliders can still be moved while the analysis runs
+  const settingsKey = currentSettingsKey();
   const t0 = performance.now();
   try {
-    const res = await fetch("/api/analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mesh_id: state.currentMeshId,
-        process_id: state.selectedProfileId,
-        overrides: buildOverridesPayload(),
-      }),
+    const data = await postForCurrentPart("/api/analyze", {
+      process_id: state.selectedProfileId,
+      overrides: buildOverridesPayload(),
     });
-
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      try {
-        const errBody = await res.json();
-        detail = errBody.detail || JSON.stringify(errBody);
-      } catch {
-        detail = (await res.text()) || detail;
-      }
-      throw new Error(detail);
-    }
-
-    const data = await res.json();
-    state.currentReport = data.report;
-    state.selectedDefectId = null;
-    el.readyStatusPrompt.classList.add("hidden");
-
     renderAnalyzedMesh(data.mesh, data.report?.defects || []);
+    state.currentReport = data.report;
+    state.analyzedSettings = settingsKey;
     renderPullArrows(data.report?.formative_assessment?.pull_arrows);
     renderScorecard(data.report);
-
-    const backendMs =
-      data.report?.elapsed_ms !== undefined && data.report?.elapsed_ms !== null
-        ? Math.round(Number(data.report.elapsed_ms))
-        : Math.round(performance.now() - t0);
-    setStatusBar(`Analyzed in ${backendMs} ms`, "ready");
+    syncStaleNotice();
+    setStatusBar(
+      `Analyzed in ${formatDuration(data.report?.elapsed_ms ?? performance.now() - t0)}`,
+      "ready"
+    );
+    return true;
   } catch (err) {
     setStatusBar("Analysis failed", "error");
-    showError(err.message || "Unexpected error during DFM analysis.");
+    showError(friendlyError(err, "Unexpected error during DFM analysis."), "Analysis failed");
+    return false;
   } finally {
     state.isAnalyzing = false;
     setBusyUI(false);
@@ -990,9 +1123,9 @@ function renderScorecard(report) {
   el.scoreBadge.textContent = String(score);
   el.scoreBadge.className =
     "w-16 h-16 rounded-full border-2 bg-surface-950 flex items-center justify-center font-mono text-xl font-bold " +
-    (score >= 85
+    (report.verdict === "PASS"
       ? "border-emerald-500 text-emerald-400"
-      : score >= 50
+      : report.verdict === "PASS_WITH_CHANGES"
       ? "border-amber-500 text-amber-400"
       : "border-red-500 text-red-400");
 
@@ -1017,8 +1150,7 @@ function renderScorecard(report) {
   const bboxStr = bbox.length === 3 ? bbox.map((v) => Number(v).toFixed(1)).join(" × ") : "—";
   el.metricBBox.textContent = bboxStr;
   el.metricBBox.title = `${bboxStr} mm`;
-  el.metricVolume.textContent =
-    report.volume_cm3 !== undefined ? `${Number(report.volume_cm3).toFixed(1)} cm³` : "—";
+  el.metricVolume.textContent = formatVolume(report.volume_cm3);
   el.metricTriangles.textContent =
     report.triangle_count !== undefined ? Number(report.triangle_count).toLocaleString() : "—";
 
@@ -1049,11 +1181,14 @@ function renderProcessAssessment(report) {
   if (report.cnc_assessment) {
     const cnc = report.cnc_assessment;
     el.assessmentTitle.textContent = "CNC Axis & Flip Assessment";
-    el.assessmentSubtitle.textContent = cnc.min_axes_required || "Unknown";
+    const unreachable = cnc.min_axes_required === "Not CNC machinable";
+    el.assessmentSubtitle.textContent = unreachable
+      ? "Not machinable as drawn — some faces cannot be reached"
+      : cnc.min_axes_required || "Unknown";
     const flips = Number(cnc.flips_required ?? 0);
-    el.assessmentBadge.textContent = flips === 1 ? "1 flip" : `${flips} flips`;
+    el.assessmentBadge.textContent = unreachable ? "—" : flips === 1 ? "1 flip" : `${flips} flips`;
     el.assessmentBadge.className =
-      "text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700";
+      "shrink-0 whitespace-nowrap text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700";
 
     const pct = cnc.accessible_face_pct || {};
     const rows = [
@@ -1081,7 +1216,7 @@ function renderProcessAssessment(report) {
     };
     el.assessmentBadge.textContent = `${add.support_risk} Risk`;
     el.assessmentBadge.className =
-      "text-[10px] font-mono px-2 py-0.5 rounded border " +
+      "shrink-0 whitespace-nowrap text-[10px] font-mono px-2 py-0.5 rounded border " +
       (riskStyles[add.support_risk] || riskStyles.Low);
 
     el.assessmentBody.innerHTML = `
@@ -1114,7 +1249,7 @@ function renderProcessAssessment(report) {
       ? "Side Actions: Yes"
       : "Side Actions: No";
     el.assessmentBadge.className =
-      "text-[10px] font-mono px-2 py-0.5 rounded border " +
+      "shrink-0 whitespace-nowrap text-[10px] font-mono px-2 py-0.5 rounded border " +
       (form.requires_side_actions
         ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
         : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40");
@@ -1179,7 +1314,7 @@ function renderProcessAssessment(report) {
     };
     el.assessmentBadge.textContent = ext.profile_type || "Solid";
     el.assessmentBadge.className =
-      "text-[10px] font-mono px-2 py-0.5 rounded border " +
+      "shrink-0 whitespace-nowrap text-[10px] font-mono px-2 py-0.5 rounded border " +
       (typeStyles[ext.profile_type] || typeStyles.Solid);
 
     const tongueOver = Number(ext.tongue_ratio) > Number(ext.max_tongue_ratio);
@@ -1271,11 +1406,11 @@ function renderDefectsList(defects) {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="w-2 h-2 rounded-full shrink-0 ${dotClass}"></span>
-          <span class="text-xs font-semibold text-slate-100 truncate">${defect.id === "extrusion_secondary_ops" ? "Secondary Machining" : formatDefectType(defect.defect_type)}</span>
+          <span class="text-xs font-semibold text-slate-100 truncate">${defect.id === "extrusion_secondary_ops" ? "Secondary Machining" : escapeHtml(formatDefectType(defect.defect_type))}</span>
         </div>
         <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border shrink-0 ${pillClass}">${defect.severity}</span>
       </div>
-      <p class="text-[11px] text-slate-300 leading-relaxed">${defect.summary}</p>
+      <p class="text-[11px] text-slate-300 leading-relaxed">${escapeHtml(defect.summary)}</p>
       <div class="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px] font-mono">
         <span class="text-slate-400">Measured: <strong class="text-slate-100">${defect.measured_value}${unit}</strong></span>
         <span class="text-slate-400">Limit: <strong class="text-slate-200">${defect.threshold_value}${unit}</strong></span>
@@ -1292,6 +1427,7 @@ function clearDefectSelection() {
   document.querySelectorAll(".defect-card").forEach((node) => {
     node.classList.remove("ring-1", "ring-sky-400", "bg-surface-800");
   });
+  if (!viewerReady) return;
   focusMarker.visible = false;
   applyDefectColors(state.currentReport?.defects || [], false);
 }
@@ -1311,10 +1447,13 @@ function focusOnDefect(defect, cardElement) {
   });
   cardElement.classList.add("ring-1", "ring-sky-400", "bg-surface-800");
 
+  if (!viewerReady) return;
+
   // Isolate only this defect's faces on the 3D mesh (dim all others to mid-slate #64748b)
   applyDefectColors([defect], true);
 
   const c = defect.centroid_mm;
+  focusMarker.visible = false;
   if (!Array.isArray(c) || c.length !== 3) return;
 
   const target = new THREE.Vector3(Number(c[0]), Number(c[1]), Number(c[2]));
@@ -1327,7 +1466,7 @@ function focusOnDefect(defect, cardElement) {
     offsetDir.set(1, -1, 0.8);
   }
   const partRadius = currentMeshObject?.geometry?.boundingSphere?.radius || 45;
-  const focusDistance = Math.max(35, Math.min(partRadius * 1.45, offsetDir.length()));
+  const focusDistance = Math.max(partRadius * 0.8, Math.min(partRadius * 1.45, offsetDir.length()));
   const newCamPos = target.clone().addScaledVector(offsetDir.normalize(), focusDistance);
 
   animateCameraTo(target, newCamPos, 480);
@@ -1336,27 +1475,62 @@ function focusOnDefect(defect, cardElement) {
 // ---------------------------------------------------------------------------
 // Event Wiring
 // ---------------------------------------------------------------------------
+function syncFlipButtonState() {
+  const isAuto = state.buildAxis === "AUTO";
+  el.flipPartBtn.disabled = isAuto;
+  el.flipPartBtn.setAttribute("aria-pressed", String(!isAuto && state.flipPart));
+  el.flipPartBtn.title = isAuto
+    ? "Not used in Auto mode, which already picks the best side up"
+    : "Flip part 180° around X axis";
+  el.flipPartBtn.className =
+    "w-full py-1.5 px-3 rounded-md border text-xs font-medium flex items-center justify-center gap-2 transition-colors " +
+    (isAuto
+      ? "bg-surface-850 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed"
+      : state.flipPart
+        ? "bg-sky-500/20 border-sky-500/50 text-sky-300"
+        : "bg-surface-850 hover:bg-slate-800 border-slate-700/90 text-slate-300");
+}
+
+function setBuildAxis(axis) {
+  state.buildAxis = axis;
+  el.buildAxisGroup.querySelectorAll(".axis-btn").forEach((b) => {
+    const active = b.dataset.axis === axis;
+    b.setAttribute("aria-pressed", String(active));
+    b.className =
+      "axis-btn py-1.5 rounded text-xs font-mono font-semibold transition-colors " +
+      (active ? "bg-sky-600 text-white shadow-sm" : "text-slate-400 hover:text-slate-200");
+  });
+  syncFlipButtonState();
+  syncStaleNotice();
+}
+
 function bindEvents() {
   // File picker -> upload geometry only (do not auto-analyze)
   el.uploadBtn.addEventListener("click", () => el.cadFileInput.click());
   el.cadFileInput.addEventListener("change", () => {
     const file = el.cadFileInput.files?.[0];
     if (!file) return;
+    // Otherwise choosing the same file again, say after re-exporting it, does nothing
+    el.cadFileInput.value = "";
     el.sampleSelect.value = "";
     uploadCadFile(file);
   });
 
-  // Drag & drop directly onto 3D viewport -> upload geometry only
-  el.viewportSection.addEventListener("dragover", (e) => {
+  // Files can be dropped anywhere: outside a drop zone the browser would leave the page to open them
+  const setDropHint = (on) => el.dropHint.classList.toggle("hidden", !on);
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  window.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
     e.preventDefault();
-    el.viewportSection.classList.add("ring-2", "ring-inset", "ring-sky-500/60");
+    setDropHint(true);
   });
-  el.viewportSection.addEventListener("dragleave", () => {
-    el.viewportSection.classList.remove("ring-2", "ring-inset", "ring-sky-500/60");
+  window.addEventListener("dragleave", (e) => {
+    if (!e.relatedTarget) setDropHint(false);
   });
-  el.viewportSection.addEventListener("drop", (e) => {
+  window.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
     e.preventDefault();
-    el.viewportSection.classList.remove("ring-2", "ring-inset", "ring-sky-500/60");
+    setDropHint(false);
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
     el.sampleSelect.value = "";
@@ -1380,6 +1554,7 @@ function bindEvents() {
 
     el.inferenceModeToggle.querySelectorAll(".mode-btn").forEach((b) => {
       const active = b.dataset.mode === mode;
+      b.setAttribute("aria-pressed", String(active));
       const dot = b.querySelector("span");
       if (active) {
         b.className =
@@ -1418,49 +1593,29 @@ function bindEvents() {
     }
   });
 
-  function syncFlipButtonState() {
-    const isAuto = state.buildAxis === "AUTO";
-    el.flipPartBtn.disabled = isAuto;
-    el.flipPartBtn.setAttribute("aria-pressed", String(!isAuto && state.flipPart));
-    el.flipPartBtn.title = isAuto
-      ? "Ignored in Auto mode (tournament picks the best polarity)"
-      : "Flip part 180° around X axis";
-    el.flipPartBtn.className =
-      "w-full py-1.5 px-3 rounded-md border text-xs font-medium flex items-center justify-center gap-2 transition-colors " +
-      (isAuto
-        ? "bg-surface-850 border-slate-800 text-slate-500 opacity-50 cursor-not-allowed"
-        : state.flipPart
-          ? "bg-sky-500/20 border-sky-500/50 text-sky-300"
-          : "bg-surface-850 hover:bg-slate-800 border-slate-700/90 text-slate-300");
-  }
-  syncFlipButtonState();
+  el.aiUserNotesInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") runAiReview();
+  });
 
   // Build axis selector
   el.buildAxisGroup.addEventListener("click", (e) => {
     const btn = e.target.closest(".axis-btn");
-    if (!btn) return;
-    state.buildAxis = btn.dataset.axis;
-    el.buildAxisGroup.querySelectorAll(".axis-btn").forEach((b) => {
-      const active = b.dataset.axis === state.buildAxis;
-      b.className =
-        "axis-btn py-1.5 rounded text-xs font-mono font-semibold transition-colors " +
-        (active
-          ? "bg-sky-600 text-white shadow-sm"
-          : "text-slate-400 hover:text-slate-200");
-    });
-    syncFlipButtonState();
+    if (btn) setBuildAxis(btn.dataset.axis);
   });
+  setBuildAxis(state.buildAxis);
 
   // Flip 180° toggle
   el.flipPartBtn.addEventListener("click", () => {
     if (state.buildAxis === "AUTO") return;
     state.flipPart = !state.flipPart;
     syncFlipButtonState();
+    syncStaleNotice();
   });
 
   // Allow flips checkbox
   el.allowFlipsCheckbox.addEventListener("change", () => {
     state.allowFlips = el.allowFlipsCheckbox.checked;
+    syncStaleNotice();
   });
 
   // Analyze button
@@ -1471,6 +1626,9 @@ function bindEvents() {
     state.wireframe = !state.wireframe;
     el.wireframeBtn.classList.toggle("border-sky-500/60", state.wireframe);
     el.wireframeBtn.classList.toggle("text-sky-300", state.wireframe);
+    el.wireframeBtn.classList.toggle("border-slate-700/80", !state.wireframe);
+    el.wireframeBtn.classList.toggle("text-slate-300", !state.wireframe);
+    el.wireframeBtn.setAttribute("aria-pressed", String(state.wireframe));
     if (currentMeshObject) {
       currentMeshObject.material.wireframe = state.wireframe;
     }
@@ -1500,11 +1658,15 @@ function bindEvents() {
     if (pullArrowsGroup) {
       pullArrowsGroup.visible = state.showPartingLine;
     }
+    syncPullArrowLegend();
   });
 
   // Reset camera view & restore all defect colors
   el.resetViewBtn.addEventListener("click", () => {
     clearDefectSelection();
+    if (!viewerReady) return;
+    // The window may have been resized since the part was opened
+    if (currentMeshObject) fitSceneToMesh(currentMeshObject.geometry);
     animateCameraTo(defaultTarget, defaultCameraPos, 450);
   });
 
@@ -1533,16 +1695,19 @@ function bindEvents() {
 function openShootoutModal() {
   if (!el.shootoutModal) return;
   el.shootoutModal.classList.remove("hidden");
+  el.closeShootoutBtn.focus();
 }
 
 function closeShootoutModal() {
   if (!el.shootoutModal) return;
+  state.shootoutRun += 1;
   el.shootoutModal.classList.add("hidden");
+  el.shootoutBtn.focus();
 }
 
 function renderShootoutResults(data) {
   const results = Array.isArray(data?.results) ? data.results : [];
-  el.shootoutMeta.textContent = `${data.filename} • ${results.length} processes ranked in ${Math.round(Number(data.elapsed_ms || 0))} ms`;
+  el.shootoutMeta.textContent = `${data.filename} • ${results.length} processes ranked in ${formatDuration(data.elapsed_ms)}`;
   el.shootoutTableBody.innerHTML = "";
 
   const categoryStyles = {
@@ -1561,9 +1726,9 @@ function renderShootoutResults(data) {
     tr.className = "hover:bg-slate-800/45 transition-colors";
 
     const scoreColor =
-      item.score >= 85
+      item.verdict === "PASS"
         ? "text-emerald-400"
-        : item.score >= 50
+        : item.verdict === "PASS_WITH_CHANGES"
         ? "text-amber-400"
         : "text-red-400";
     const catClass =
@@ -1572,16 +1737,16 @@ function renderShootoutResults(data) {
 
     tr.innerHTML = `
       <td class="py-2.5 px-2.5 font-mono text-slate-500">${idx + 1}</td>
-      <td class="py-2.5 px-2.5 font-medium text-slate-100 whitespace-nowrap">${item.process_name}</td>
+      <td class="py-2.5 px-2.5 font-medium text-slate-100">${escapeHtml(item.process_name)}</td>
       <td class="py-2.5 px-2.5">
-        <span class="inline-flex px-1.5 py-0.5 rounded border font-mono text-[10px] uppercase ${catClass}">${item.category}</span>
+        <span class="inline-flex px-1.5 py-0.5 rounded border font-mono text-[10px] uppercase ${catClass}">${escapeHtml(item.category)}</span>
       </td>
       <td class="py-2.5 px-2.5 text-right font-mono font-bold ${scoreColor}">${item.score}</td>
       <td class="py-2.5 px-2.5">
         <span class="inline-flex px-2 py-0.5 rounded-full border font-mono text-[10px] font-semibold whitespace-nowrap ${verClass}">${String(item.verdict || "").replaceAll("_", " ")}</span>
       </td>
-      <td class="py-2.5 px-2.5 font-mono text-[11px] text-slate-400 whitespace-nowrap">${item.selected_orientation}</td>
-      <td class="py-2.5 px-2.5 text-[11px] text-slate-300">${item.key_finding}</td>
+      <td class="py-2.5 px-2.5 font-mono text-[11px] text-slate-400 whitespace-nowrap" title="${escapeHtml(item.selected_orientation)}">${escapeHtml(String(item.selected_orientation).replace(/\s*\(Auto.*\)$/, ""))}</td>
+      <td class="py-2.5 px-2.5 text-[11px] text-slate-300 min-w-[12rem]">${escapeHtml(item.key_finding)}</td>
       <td class="py-2.5 px-2.5 text-right">
         <button type="button" class="load-shootout-btn px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-medium whitespace-nowrap transition-colors">
           Load in 3D
@@ -1591,7 +1756,8 @@ function renderShootoutResults(data) {
 
     tr.querySelector(".load-shootout-btn").addEventListener("click", () => {
       closeShootoutModal();
-      el.processSelect.value = item.process_id;
+      // The shootout ranks every process in its best orientation, so use Auto to match its score
+      setBuildAxis("AUTO");
       selectProfile(item.process_id);
       runAnalysis();
     });
@@ -1603,6 +1769,8 @@ function renderShootoutResults(data) {
 async function runProcessShootout() {
   if (!state.currentMeshId || state.isUploading || state.isAnalyzing) return;
 
+  // Closing the window or starting another run makes this one's answer irrelevant
+  const run = ++state.shootoutRun;
   openShootoutModal();
   el.shootoutMeta.textContent = `Comparing all processes for ${state.currentFile?.name || "current part"}…`;
   el.shootoutLoading.classList.remove("hidden");
@@ -1610,29 +1778,17 @@ async function runProcessShootout() {
   el.shootoutTableWrap.classList.add("hidden");
 
   try {
-    const res = await fetch("/api/shootout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mesh_id: state.currentMeshId }),
-    });
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      try {
-        const errBody = await res.json();
-        detail = errBody.detail || JSON.stringify(errBody);
-      } catch {
-        detail = (await res.text()) || detail;
-      }
-      throw new Error(detail);
-    }
-    const data = await res.json();
+    const data = await postForCurrentPart("/api/shootout", {});
+    if (run !== state.shootoutRun) return;
     renderShootoutResults(data);
     el.shootoutTableWrap.classList.remove("hidden");
   } catch (err) {
-    el.shootoutError.textContent = `Shootout failed: ${err.message || err}`;
+    if (run !== state.shootoutRun) return;
+    el.shootoutMeta.textContent = "";
+    el.shootoutError.textContent = `Shootout failed: ${friendlyError(err, "Unexpected error.")}`;
     el.shootoutError.classList.remove("hidden");
   } finally {
-    el.shootoutLoading.classList.add("hidden");
+    if (run === state.shootoutRun) el.shootoutLoading.classList.add("hidden");
   }
 }
 
@@ -1658,14 +1814,6 @@ function switchRightTab(tabName) {
   }
 }
 
-function escapeHtml(raw) {
-  return String(raw ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
-
 function renderAiReview(data) {
   const modeUsed = data.mode_used === "local" ? "Air-Gapped Local" : "Cloud";
   const modelName = data.model_name || (data.mode_used === "local" ? "Adaption DFM" : "gemini-3.8-flash");
@@ -1675,7 +1823,7 @@ function renderAiReview(data) {
     (data.mode_used === "local"
       ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
       : "bg-sky-500/15 text-sky-300 border-sky-500/40");
-  el.aiLatencyBadge.textContent = `${Math.round(Number(data.elapsed_ms || 0))} ms`;
+  el.aiLatencyBadge.textContent = formatDuration(data.elapsed_ms);
 
   // Tool trace
   const trace = Array.isArray(data.tool_trace) ? data.tool_trace : [];
@@ -1778,8 +1926,22 @@ function renderAiReview(data) {
   `;
 }
 
+/** Drop the review of a previous part, whose patch buttons no longer apply. */
+function clearAiReview() {
+  state.lastVerifiedPatch = null;
+  el.aiReviewResults.classList.add("hidden");
+  el.aiReviewError.classList.add("hidden");
+  el.aiReviewEmpty.classList.remove("hidden");
+}
+
 async function runAiReview() {
-  if (!state.currentMeshId || !state.selectedProfileId || state.isUploading || state.isAnalyzing) {
+  if (
+    !state.currentMeshId ||
+    !state.selectedProfileId ||
+    state.isUploading ||
+    state.isAnalyzing ||
+    state.isReviewing
+  ) {
     return;
   }
 
@@ -1787,51 +1949,59 @@ async function runAiReview() {
   el.aiReviewError.classList.add("hidden");
   el.aiReviewEmpty.classList.add("hidden");
   el.aiReviewResults.classList.add("hidden");
+  state.isReviewing = true;
   el.runAiReviewBtn.disabled = true;
   el.aiReviewSpinner.classList.remove("hidden");
   el.runAiReviewBtnLabel.textContent = "Running 3-Agent Review…";
 
+  // The rest of the site stays usable meanwhile, so another part may be open by the time this ends
+  const reviewedFile = state.currentFile;
   try {
-    const res = await fetch("/api/ai-review", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mesh_id: state.currentMeshId,
-        process_id: state.selectedProfileId,
-        overrides: buildOverridesPayload(),
-        mode: state.inferenceMode,
-        user_notes: el.aiUserNotesInput?.value?.trim() || null,
-      }),
+    const data = await postForCurrentPart("/api/ai-review", {
+      process_id: state.selectedProfileId,
+      overrides: buildOverridesPayload(),
+      mode: state.inferenceMode,
+      user_notes: el.aiUserNotesInput.value.trim() || null,
     });
-
-    if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
-      try {
-        const errBody = await res.json();
-        detail = errBody.detail || JSON.stringify(errBody);
-      } catch {
-        detail = (await res.text()) || detail;
-      }
-      throw new Error(detail);
-    }
-
-    const data = await res.json();
+    if (state.currentFile !== reviewedFile) return;
     renderAiReview(data);
     el.aiReviewResults.classList.remove("hidden");
   } catch (err) {
-    el.aiReviewError.textContent = err.message || "AI Review failed.";
+    if (state.currentFile !== reviewedFile) return;
+    el.aiReviewError.textContent = friendlyError(err, "AI Review failed.");
     el.aiReviewError.classList.remove("hidden");
   } finally {
+    state.isReviewing = false;
     el.aiReviewSpinner.classList.add("hidden");
     el.runAiReviewBtnLabel.textContent = "Run 3-Agent AI Review";
     el.runAiReviewBtn.disabled = !state.currentMeshId || state.isUploading || state.isAnalyzing;
   }
 }
 
+/** Show the patched part (originalId set) or the original again; undone if it cannot be analyzed. */
+async function showPartVersion(meshId, originalId) {
+  if (state.isAnalyzing || state.isUploading) return;
+  const previous = [state.currentMeshId, state.originalMeshId];
+  const apply = (current, original) => {
+    state.currentMeshId = current;
+    state.originalMeshId = original;
+    el.switchBackOriginalBtn.classList.toggle("hidden", !original);
+    showActiveFileName();
+  };
+  apply(meshId, originalId);
+  if (!(await runAnalysis())) apply(...previous);
+}
+
 // ---------------------------------------------------------------------------
 // Bootstrap
 // ---------------------------------------------------------------------------
-initThree();
+try {
+  initThree();
+} catch (err) {
+  // Everything but the 3D view still works, so carry on without it
+  console.error(err);
+  showError("Your browser could not start 3D graphics (WebGL). Analysis still works, without the 3D view.", "3D view unavailable");
+}
 bindEvents();
 if (el.tabMetricsBtn) el.tabMetricsBtn.addEventListener("click", () => switchRightTab("metrics"));
 if (el.tabAiReviewBtn) el.tabAiReviewBtn.addEventListener("click", () => switchRightTab("ai"));
@@ -1840,23 +2010,12 @@ if (el.previewPatchedBtn) {
   el.previewPatchedBtn.addEventListener("click", () => {
     const vp = state.lastVerifiedPatch;
     if (!vp?.patched_mesh_id) return;
-    if (!state.originalMeshId) {
-      state.originalMeshId = state.currentMeshId;
-    }
-    state.currentMeshId = vp.patched_mesh_id;
-    if (el.switchBackOriginalBtn) {
-      el.switchBackOriginalBtn.classList.remove("hidden");
-    }
-    runAnalysis();
+    showPartVersion(vp.patched_mesh_id, state.originalMeshId || state.currentMeshId);
   });
 }
 if (el.switchBackOriginalBtn) {
   el.switchBackOriginalBtn.addEventListener("click", () => {
-    if (!state.originalMeshId) return;
-    state.currentMeshId = state.originalMeshId;
-    state.originalMeshId = null;
-    el.switchBackOriginalBtn.classList.add("hidden");
-    runAnalysis();
+    if (state.originalMeshId) showPartVersion(state.originalMeshId, null);
   });
 }
 if (el.downloadPatchedStepBtn) {
@@ -1868,17 +2027,15 @@ if (el.downloadPatchedStepBtn) {
 }
 if (el.copyCadQueryBtn) {
   el.copyCadQueryBtn.addEventListener("click", async () => {
-    const code = el.aiCadQueryCode?.textContent || "";
     try {
-      await navigator.clipboard.writeText(code);
-      const prev = el.copyCadQueryBtn.textContent;
+      await navigator.clipboard.writeText(el.aiCadQueryCode.textContent);
       el.copyCadQueryBtn.textContent = "Copied!";
-      setTimeout(() => {
-        el.copyCadQueryBtn.textContent = prev;
-      }, 1500);
     } catch {
       el.copyCadQueryBtn.textContent = "Copy failed";
     }
+    setTimeout(() => {
+      el.copyCadQueryBtn.textContent = "Copy";
+    }, 1500);
   });
 }
 loadProfiles();

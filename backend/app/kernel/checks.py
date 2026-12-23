@@ -760,9 +760,14 @@ def check_accessibility(
             )
         else:
             severity = "critical"
+            advice = (
+                "no tool direction reaches it, so the design must change there"
+                if min_axes_required == "Not CNC machinable"
+                else f"minimum required: {min_axes_required}"
+            )
             summary = (
                 f"{inaccessible_pct:.1f}% of surface area ({active_rem.size} faces) "
-                f"is inaccessible under {active_label}; minimum required: {min_axes_required}."
+                f"is inaccessible under {active_label}; {advice}."
             )
             if acc_limited is not None:
                 summary = (

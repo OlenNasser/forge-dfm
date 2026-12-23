@@ -11,6 +11,7 @@ from collections import OrderedDict, defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import quote
 
 import trimesh
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -57,6 +58,10 @@ ALLOWED_ORIGINS = [
 
 MAX_CACHE = 8
 MESH_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
+# Endpoints doing heavy work are plain functions, which FastAPI runs in worker threads, so a slow
+# AI review or a big part never freezes the rest of the site. These locks keep that safe.
+_CACHE_LOCK = threading.Lock()
+_KERNEL_LOCK = threading.Lock()
 
 AI_RATE_LIMIT_MAX = 20
 AI_RATE_LIMIT_WINDOW_S = 3600.0
@@ -144,11 +149,42 @@ _SAMPLE_METADATA: dict[str, dict[str, str]] = {
     },
 }
 
+# These parts come as both STEP and STL, so they are listed by name without the extension
+_SAMPLE_METADATA_BY_STEM: dict[str, dict[str, str]] = {
+    "01_cnc_flip_bracket": {
+        "label": "01 · CNC Flip Bracket",
+        "recommended_process": "cnc_metal_3axis",
+        "description": "Pre-selected: Metal 3-Axis CNC Mill. Click Analyze Part.",
+    },
+    "02_mold_enclosure_bad_draft": {
+        "label": "02 · Molded Enclosure (Bad Draft)",
+        "recommended_process": "injection_molding",
+        "description": "Pre-selected: Injection Molding. Click Analyze Part.",
+    },
+    "03_extrusion_rail_with_holes": {
+        "label": "03 · Extrusion Rail (With Holes)",
+        "recommended_process": "aluminum_extrusion",
+        "description": "Pre-selected: Aluminum Extrusion. Click Analyze Part.",
+    },
+    "04_tpu_overhang_duct": {
+        "label": "04 · TPU Duct (Overhang)",
+        "recommended_process": "fdm_tpu",
+        "description": "Pre-selected: FDM TPU. Click Analyze Part.",
+    },
+    "05_5axis_impeller_housing": {
+        "label": "05 · 5-Axis Impeller Housing",
+        "recommended_process": "cnc_metal_5axis",
+        "description": "Pre-selected: Metal 5-Axis CNC Mill. Click Analyze Part.",
+    },
+}
+
 
 def _infer_sample_metadata(filename: str) -> dict[str, str]:
     stem = Path(filename).stem
     lower = filename.lower()
-    if any(k in lower for k in ("woodshop", "router")):
+    if any(k in lower for k in ("5axis", "5-axis", "5_axis")):
+        proc = "cnc_metal_5axis"
+    elif any(k in lower for k in ("woodshop", "router")):
         proc = "cnc_woodshop_3axis"
     elif any(k in lower for k in ("mold", "housing", "cover")):
         proc = "injection_molding"
@@ -156,7 +192,9 @@ def _infer_sample_metadata(filename: str) -> dict[str, str]:
         proc = "die_casting"
     elif any(k in lower for k in ("extru", "rail", "heatsink")):
         proc = "aluminum_extrusion"
-    elif any(k in lower for k in ("fdm", "print", "tpu")):
+    elif "tpu" in lower:
+        proc = "fdm_tpu"
+    elif any(k in lower for k in ("fdm", "print")):
         proc = "fdm_pla"
     else:
         proc = "cnc_metal_3axis"
@@ -165,7 +203,9 @@ def _infer_sample_metadata(filename: str) -> dict[str, str]:
     return {
         "label": label,
         "recommended_process": proc,
-        "description": f"Pre-selected process: {proc} — click Analyze Part to run DFM checks.",
+        "description": (
+            f"Pre-selected: {PROFILES_BY_ID.get(proc, {}).get('name', proc)}. Click Analyze Part."
+        ),
     }
 
 
@@ -179,8 +219,13 @@ async def list_samples() -> dict[str, list[dict[str, str]]]:
     for entry in sorted(SAMPLES_DIR.iterdir(), key=lambda p: p.name.lower()):
         if not entry.is_file() or entry.suffix.lower() not in allowed_exts:
             continue
-        meta = _SAMPLE_METADATA.get(entry.name) or _infer_sample_metadata(entry.name)
-        items.append({"filename": entry.name, **meta})
+        meta = (
+            _SAMPLE_METADATA.get(entry.name)
+            or _SAMPLE_METADATA_BY_STEM.get(entry.stem)
+            or _infer_sample_metadata(entry.name)
+        )
+        kind = "STL" if entry.suffix.lower() == ".stl" else "STEP"
+        items.append({"filename": entry.name, **meta, "label": f"{meta['label']} · {kind}"})
     return {"samples": items}
 
 
@@ -201,100 +246,111 @@ async def get_sample(filename: str) -> FileResponse:
     return FileResponse(path=candidate, filename=candidate.name)
 
 
+def _get_cached(mesh_id: str) -> dict[str, Any]:
+    """Return a loaded part and mark it as recently used."""
+    with _CACHE_LOCK:
+        cached = MESH_CACHE.get(mesh_id)
+        if cached is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Cached mesh not found or evicted. Please re-upload the CAD file.",
+            )
+        MESH_CACHE.move_to_end(mesh_id)
+        return cached
+
+
+def _add_to_cache(entry: dict[str, Any]) -> str:
+    """Store a part, dropping the least recently used ones, and return its new id."""
+    with _CACHE_LOCK:
+        while len(MESH_CACHE) >= MAX_CACHE:
+            MESH_CACHE.popitem(last=False)
+            gc.collect()
+        mesh_id = uuid.uuid4().hex
+        MESH_CACHE[mesh_id] = entry
+        return mesh_id
+
+
 @app.post("/api/upload", response_model=UploadResponse)
-async def upload_part(file: UploadFile = File(...)) -> UploadResponse:
-    file_bytes = await file.read()
+def upload_part(file: UploadFile = File(...)) -> UploadResponse:
+    file_bytes = file.file.read()
     filename = file.filename or "uploaded_part.stl"
 
     # Same bytes give the same mesh, so a part that is still cached need not be loaded again
     content_key = (Path(filename).suffix.lower(), hashlib.sha256(file_bytes).digest())
-    mesh = next(
-        (c["mesh"] for c in MESH_CACHE.values() if c.get("content_key") == content_key), None
-    )
-    if mesh is None:
-        try:
-            mesh = load_cad_mesh(file_bytes=file_bytes, filename=filename)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    with _CACHE_LOCK:
+        mesh = next(
+            (c["mesh"] for c in MESH_CACHE.values() if c.get("content_key") == content_key), None
+        )
+    with _KERNEL_LOCK:
+        if mesh is None:
+            try:
+                mesh = load_cad_mesh(file_bytes=file_bytes, filename=filename)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        summary = {
+            "bounding_box_mm": [round(float(v), 2) for v in mesh.extents],
+            "volume_cm3": round(float(abs(mesh.volume)) / 1000.0, 6),
+            "surface_area_cm2": round(float(mesh.area) / 100.0, 3),
+            "triangle_count": int(len(mesh.faces)),
+            "mesh": prepare_mesh_payload(mesh),
+        }
 
     step_bytes = file_bytes if Path(filename).suffix.lower() in {".step", ".stp"} else None
 
-    while len(MESH_CACHE) >= MAX_CACHE:
-        MESH_CACHE.popitem(last=False)
-        gc.collect()
-
-    mesh_id = uuid.uuid4().hex
-    MESH_CACHE[mesh_id] = {
-        "content_key": content_key,
-        "filename": filename,
-        "mesh": mesh,
-        "step_bytes": step_bytes,
-    }
-
-    return UploadResponse(
-        mesh_id=mesh_id,
-        filename=filename,
-        bounding_box_mm=[round(float(v), 2) for v in mesh.extents],
-        volume_cm3=round(float(abs(mesh.volume)) / 1000.0, 3),
-        surface_area_cm2=round(float(mesh.area) / 100.0, 3),
-        triangle_count=int(len(mesh.faces)),
-        mesh=prepare_mesh_payload(mesh),
+    mesh_id = _add_to_cache(
+        {
+            "content_key": content_key,
+            "filename": filename,
+            "mesh": mesh,
+            "step_bytes": step_bytes,
+        }
     )
+    return UploadResponse(mesh_id=mesh_id, filename=filename, **summary)
 
 
 @app.get("/api/download-step/{mesh_id}")
 async def download_step(mesh_id: str) -> Response:
-    cached = MESH_CACHE.get(mesh_id)
-    if cached is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Cached mesh not found or evicted.",
-        )
+    cached = _get_cached(mesh_id)
     step_bytes = cached.get("step_bytes")
     if not step_bytes:
         raise HTTPException(
             status_code=404,
             detail="No STEP bytes available for this mesh.",
         )
-    MESH_CACHE.move_to_end(mesh_id)
     filename = cached["filename"]
     download_name = filename if filename.startswith("patched_") else f"patched_{filename}"
     return Response(
         content=step_bytes,
         media_type="application/step",
-        headers={"Content-Disposition": f'attachment; filename="{download_name}"'},
+        # Percent-encoded, since a header cannot carry most non-English characters
+        headers={"Content-Disposition": f"attachment; filename*=utf-8''{quote(download_name)}"},
     )
 
 
 @app.post("/api/analyze", response_model=AnalyzeResponse)
-async def analyze(req: AnalyzeByIdRequest) -> AnalyzeResponse:
+def analyze(req: AnalyzeByIdRequest) -> AnalyzeResponse:
     profile = PROFILES_BY_ID.get(req.process_id)
     if profile is None:
         raise HTTPException(status_code=404, detail=f"Unknown process_id: '{req.process_id}'.")
 
-    cached = MESH_CACHE.get(req.mesh_id)
-    if cached is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Cached mesh not found or evicted. Please re-upload the CAD file.",
-        )
-    MESH_CACHE.move_to_end(req.mesh_id)
+    cached = _get_cached(req.mesh_id)
     filename = cached["filename"]
     cached_mesh = cached["mesh"]
 
     try:
-        return analyze_trimesh(
-            mesh=cached_mesh,
-            filename=filename,
-            profile=profile,
-            overrides=req.overrides,
-        )
+        with _KERNEL_LOCK:
+            return analyze_trimesh(
+                mesh=cached_mesh,
+                filename=filename,
+                profile=profile,
+                overrides=req.overrides,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/analyze-file", response_model=AnalyzeResponse)
-async def analyze_file(
+def analyze_file(
     file: UploadFile = File(...),
     process_id: str = Form(...),
     overrides_json: Optional[str] = Form(None),
@@ -313,7 +369,7 @@ async def analyze_file(
                 detail=f"Invalid overrides_json: {exc.errors()}",
             ) from exc
 
-    file_bytes = await file.read()
+    file_bytes = file.file.read()
     filename = file.filename or "uploaded_part.stl"
 
     try:
@@ -328,23 +384,18 @@ async def analyze_file(
 
 
 @app.post("/api/shootout", response_model=ShootoutResponse)
-async def shootout(req: ShootoutRequest) -> ShootoutResponse:
-    cached = MESH_CACHE.get(req.mesh_id)
-    if cached is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Cached mesh not found or evicted. Please re-upload the CAD file.",
-        )
-    MESH_CACHE.move_to_end(req.mesh_id)
+def shootout(req: ShootoutRequest) -> ShootoutResponse:
+    cached = _get_cached(req.mesh_id)
     filename = cached["filename"]
     cached_mesh = cached["mesh"]
 
     try:
-        return run_process_shootout(
-            mesh=cached_mesh,
-            filename=filename,
-            profiles=PROFILES_LIST,
-        )
+        with _KERNEL_LOCK:
+            return run_process_shootout(
+                mesh=cached_mesh,
+                filename=filename,
+                profiles=PROFILES_LIST,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -373,35 +424,24 @@ def _register_patched_mesh(
     filename: str,
 ) -> str:
     """Store a verified patched STEP mesh inside the bounded LRU cache and return its mesh_id."""
-    while len(MESH_CACHE) >= MAX_CACHE:
-        MESH_CACHE.popitem(last=False)
-        gc.collect()
-    patched_id = uuid.uuid4().hex
-    MESH_CACHE[patched_id] = {
-        "filename": filename,
-        "mesh": patched_mesh,
-        "step_bytes": patched_step_bytes,
-    }
-    return patched_id
+    return _add_to_cache(
+        {"filename": filename, "mesh": patched_mesh, "step_bytes": patched_step_bytes}
+    )
 
 
 @app.post("/api/ai-review", response_model=AIReviewResponse)
-async def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
-    _check_ai_rate_limit(request)
-
+def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
     if req.process_id not in PROFILES_BY_ID:
         raise HTTPException(status_code=404, detail=f"Unknown process_id: '{req.process_id}'.")
 
-    cached = MESH_CACHE.get(req.mesh_id)
-    if cached is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Cached mesh not found or evicted. Please re-upload the CAD file.",
-        )
-    MESH_CACHE.move_to_end(req.mesh_id)
+    cached = _get_cached(req.mesh_id)
     filename = cached["filename"]
-    cached_mesh = cached["mesh"]
+    # A review takes a while: it gets its own copy so other requests can use the part meanwhile
+    with _KERNEL_LOCK:
+        cached_mesh = cached["mesh"].copy()
     step_bytes = cached.get("step_bytes")
+    # Counted only once the request is valid, so a reloaded part does not use up a review
+    _check_ai_rate_limit(request)
 
     try:
         return run_ai_review_board(

@@ -4,6 +4,7 @@ import io
 import math
 import os
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,8 @@ import trimesh
 MAX_STEP_TRIANGLES = 150_000
 MIN_DEFLECTION_MM = 0.30
 DEFLECTION_PER_DIAGONAL = 0.001
+# The STEP reader keeps global settings, so only one file may be read at a time
+_STEP_LOCK = threading.Lock()
 SUPPORTED_STEP_EXTS = {".step", ".stp"}
 SUPPORTED_STL_EXTS = {".stl"}
 
@@ -76,7 +79,9 @@ def _load_step_bytes(file_bytes: bytes, filename: str) -> trimesh.Trimesh:
     t_total_start = time.perf_counter()
     shape = None
     occ_shape = None
-    with tempfile.TemporaryDirectory(prefix="forgedfm_", ignore_cleanup_errors=True) as tmp_dir:
+    with _STEP_LOCK, tempfile.TemporaryDirectory(
+        prefix="forgedfm_", ignore_cleanup_errors=True
+    ) as tmp_dir:
         step_path = os.path.join(tmp_dir, "part.step")
         stl_path = os.path.join(tmp_dir, "part.stl")
         Path(step_path).write_bytes(file_bytes)
@@ -128,7 +133,7 @@ def _load_step_bytes(file_bytes: bytes, filename: str) -> trimesh.Trimesh:
 
     total_ms = (time.perf_counter() - t_total_start) * 1000.0
     print(
-        f"[ForgeDFM Loader] {filename} | step_read_ms={step_read_ms:.0f} "
+        f"[ForgeDFM Loader] {filename!a} | step_read_ms={step_read_ms:.0f} "
         f"mesh_ms={mesh_ms:.0f} total_ms={total_ms:.0f} triangles={len(mesh.faces)}",
         flush=True,
     )
@@ -141,7 +146,7 @@ def _load_stl_bytes(file_bytes: bytes, filename: str) -> trimesh.Trimesh:
     loaded = _parse_stl(io.BytesIO(file_bytes))
     load_ms = (time.perf_counter() - t_start) * 1000.0
     print(
-        f"[ForgeDFM Loader] {filename} | step_read_ms=0 occ_mesh_ms=0 "
+        f"[ForgeDFM Loader] {filename!a} | step_read_ms=0 occ_mesh_ms=0 "
         f"trimesh_load_ms={load_ms:.0f} total_ms={load_ms:.0f} triangles={len(loaded.faces)}",
         flush=True,
     )
