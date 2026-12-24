@@ -116,6 +116,9 @@ const el = {
   aiToolTraceCount: document.getElementById("aiToolTraceCount"),
   aiToolTraceList: document.getElementById("aiToolTraceList"),
   aiStrategistBody: document.getElementById("aiStrategistBody"),
+  localModelNotice: document.getElementById("localModelNotice"),
+  useCloudBtn: document.getElementById("useCloudBtn"),
+  recheckLocalBtn: document.getElementById("recheckLocalBtn"),
   aiProgress: document.getElementById("aiProgress"),
   aiFixAttempts: document.getElementById("aiFixAttempts"),
   aiEngineerBody: document.getElementById("aiEngineerBody"),
@@ -1677,11 +1680,9 @@ function bindEvents() {
   });
 
   // Inference mode pill toggle (Cloud vs Air-Gapped Local)
-  el.inferenceModeToggle.addEventListener("click", (e) => {
-    const btn = e.target.closest(".mode-btn");
-    if (!btn) return;
-    const mode = btn.dataset.mode;
+  const setInferenceMode = (mode) => {
     state.inferenceMode = mode;
+    checkLocalModel();
 
     el.inferenceModeToggle.querySelectorAll(".mode-btn").forEach((b) => {
       const active = b.dataset.mode === mode;
@@ -1710,7 +1711,13 @@ function bindEvents() {
     el.inferenceModeBadge.className =
       "text-[10px] font-mono " +
       (mode === "cloud" ? "text-sky-400" : "text-emerald-400");
+  };
+  el.inferenceModeToggle.addEventListener("click", (e) => {
+    const btn = e.target.closest(".mode-btn");
+    if (btn) setInferenceMode(btn.dataset.mode);
   });
+  el.useCloudBtn.addEventListener("click", () => setInferenceMode("cloud"));
+  el.recheckLocalBtn.addEventListener("click", checkLocalModel);
 
   // Process selector
   el.processSelect.addEventListener("change", () => {
@@ -2145,6 +2152,30 @@ function clearAiReview() {
   el.aiReviewEmpty.classList.remove("hidden");
 }
 
+/** In air-gapped mode, explain the mode if no local model is running. Returns whether AI can run. */
+async function checkLocalModel() {
+  if (state.inferenceMode !== "local") {
+    el.localModelNotice.classList.add("hidden");
+    return true;
+  }
+  el.recheckLocalBtn.disabled = true;
+  let available = true;
+  try {
+    const res = await fetch("/api/local-model");
+    if (res.ok) available = (await res.json()).available;
+  } catch {
+    // The server itself is unreachable: let the review report that
+  }
+  el.recheckLocalBtn.disabled = false;
+  if (state.inferenceMode !== "local") return true; // switched back meanwhile
+  el.localModelNotice.classList.toggle("hidden", available);
+  if (!available) {
+    switchRightTab("ai");
+    el.aiReviewError.classList.add("hidden");
+  }
+  return available;
+}
+
 async function runAiReview() {
   if (
     !state.currentMeshId ||
@@ -2155,6 +2186,8 @@ async function runAiReview() {
   ) {
     return;
   }
+
+  if (!(await checkLocalModel()) || state.isReviewing || !state.currentMeshId) return;
 
   switchRightTab("ai");
   el.aiReviewError.classList.add("hidden");

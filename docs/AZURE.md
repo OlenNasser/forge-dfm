@@ -53,6 +53,13 @@ Use a separate key for the website. A key from a Google project without billing 
 and cannot cost anything, but it has lower rate limits and Google may use its prompts to improve its
 products.
 
+## Air-gapped mode
+
+No local model runs on the website, so choosing Air-Gapped Local there shows a short explanation and a
+button back to Cloud. Nothing needs to be set. If `LOCAL_LLM_BASE_URL` points to a model server the
+website can reach, the mode works by itself, but parts then leave the visitor's computer: that is a
+private model, not an air-gapped one.
+
 ## Afterwards
 
 This deletes the site, the image and everything else in the group:

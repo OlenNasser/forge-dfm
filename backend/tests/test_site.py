@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import sys
 import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -86,3 +87,29 @@ def test_a_running_ai_review_does_not_block_the_site(client, monkeypatch, step_b
 def test_small_parts_keep_a_usable_volume(client, step_bytes):
     data = _upload(client, step_bytes(cq.Workplane().box(0.7, 0.7, 0.7)), "tiny.step").json()
     assert data["volume_cm3"] == pytest.approx(0.000343)
+
+
+def test_missing_local_model_is_reported_not_an_error(monkeypatch):
+    monkeypatch.setenv("LOCAL_LLM_BASE_URL", "http://127.0.0.1:9/v1")
+    response = TestClient(main.app).get("/api/local-model")
+    assert response.status_code == 200 and response.json() == {"available": False}
+
+
+def test_running_local_model_is_found(monkeypatch):
+    class Models(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"object": "list", "data": []}')
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Models)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("LOCAL_LLM_BASE_URL", f"http://127.0.0.1:{server.server_port}/v1")
+        assert TestClient(main.app).get("/api/local-model").json() == {"available": True}
+    finally:
+        server.shutdown()

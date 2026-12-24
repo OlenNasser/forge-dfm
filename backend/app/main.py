@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from backend.app.agents.llm_client import LLMClientError, get_model_name
+from backend.app.agents.llm_client import LLMClientError, get_model_name, local_model_available
 from backend.app.agents.orchestrator import run_ai_review_board
 from backend.app.kernel.engine import (
     analyze_mesh,
@@ -123,6 +123,12 @@ app.add_middleware(
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/local-model")
+def get_local_model() -> dict[str, bool]:
+    """Lets the page explain air-gapped mode instead of failing where no local model runs."""
+    return {"available": local_model_available()}
 
 
 @app.get("/api/profiles")

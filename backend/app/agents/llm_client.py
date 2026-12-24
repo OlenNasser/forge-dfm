@@ -87,8 +87,28 @@ def _call_gemini(client: Any, model_name: str, contents: Any, config: Any, promp
     return resp
 
 
+def _local_base_url() -> str:
+    return os.getenv("LOCAL_LLM_BASE_URL", "").strip() or "http://127.0.0.1:11434/v1"
+
+
+def local_model_available() -> bool:
+    """Whether a local model server answers. A hosted website normally has none."""
+    try:
+        from openai import OpenAI, OpenAIError
+    except ImportError:
+        return False
+    client = OpenAI(
+        base_url=_local_base_url(), api_key="local-airgapped", timeout=2.0, max_retries=0
+    )
+    try:
+        client.models.list()
+    except (OpenAIError, OSError, ValueError):
+        return False
+    return True
+
+
 def _generate_local_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
-    base_url = os.getenv("LOCAL_LLM_BASE_URL", "http://127.0.0.1:11434/v1").strip()
+    base_url = _local_base_url()
     model_name = get_model_name("local")
     try:
         from openai import APIConnectionError, APITimeoutError, OpenAI

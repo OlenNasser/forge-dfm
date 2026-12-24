@@ -566,6 +566,16 @@
 
         <div id="aiProgress" role="status" class="hidden rounded-lg bg-surface-850 border border-slate-800 p-3 space-y-1.5 text-[11px] text-slate-300"></div>
 
+        <div id="localModelNotice" role="status" class="hidden rounded-lg bg-emerald-950/50 border border-emerald-500/40 p-3.5 text-xs text-slate-300 leading-relaxed space-y-2.5">
+          <p class="font-semibold text-emerald-300">Air-gapped mode runs on your own computer</p>
+          <p>It keeps confidential parts away from any cloud AI by using a model on the same machine as ForgeDFM. This copy of ForgeDFM has no local model running, so the AI review is not available in this mode here.</p>
+          <p>To use it, run <a href="https://github.com/OlenNasser/forge-dfm" target="_blank" rel="noopener" class="text-emerald-300 underline">ForgeDFM from GitHub</a> on your computer with a local model server such as Ollama. The geometry checks never use AI and work in either mode.</p>
+          <div class="flex flex-wrap gap-2">
+            <button id="useCloudBtn" type="button" class="px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-medium transition-colors">Use Cloud Instead</button>
+            <button id="recheckLocalBtn" type="button" class="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-medium transition-colors">Check Again</button>
+          </div>
+        </div>
+
         <div id="aiReviewError" class="hidden rounded-lg bg-red-950/90 border border-red-500/50 p-3 text-xs text-red-200 leading-relaxed"></div>
 
         <div id="aiReviewEmpty" class="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400 space-y-1">
@@ -719,6 +729,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=14"></script>
+  <script type="module" src="/app.js?v=15"></script>
 </body>
 </html>
