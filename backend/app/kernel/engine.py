@@ -389,6 +389,9 @@ def _dedupe_undirected_axes(
     return groups
 
 
+_SIMPLE_SETUPS = frozenset({"3-axis (1 setup)", "3-axis (1 flip)"})
+
+
 def _run_orientation_tournament(
     mesh: trimesh.Trimesh,
     build_axis: str = "AUTO",
@@ -519,7 +522,15 @@ def _run_orientation_tournament(
             if cnc_assess is not None:
                 vis_map = cnc_assess.accessible_face_pct or {}
                 vis_pct = float(vis_map.get("z_plus", 0.0)) + float(vis_map.get("z_both", 0.0))
+            # Corners are only judged along the tool, so a part tipped on its side can hide its sharp
+            # pocket corners. A machinist would not add setups for that: prefer one or two setups.
+            simple_setup = (
+                critical_count == 0
+                and cnc_assess is not None
+                and cnc_assess.min_axes_required in _SIMPLE_SETUPS
+            )
             rank = (
+                1 if simple_setup else 0,
                 partial_score,
                 -critical_count,
                 -required_flips,
