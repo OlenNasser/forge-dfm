@@ -7,7 +7,7 @@ Run on 2026-12-23 with `gemini-helium`, up to 3 tries per part. The run cost abo
 | Verified improvement | 22 of 24 (92%) | 22 of 24 (92%) |
 | Target issue completely gone | 19 of 24 (79%) | 19 of 24 (79%) |
 
-The AI retried 5 parts. It turned 0 failures into improvements and cleared the issue on 0 more.
+The AI retried 5 parts. It turned 0 failures into improvements and cleared the issue on 0 more. The website therefore makes a single try by default.
 
 A fix only counts when the geometry kernel rebuilt the part, checked it again and scored it better. The model's own opinion is never used.
 

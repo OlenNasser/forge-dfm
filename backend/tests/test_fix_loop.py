@@ -30,7 +30,7 @@ def part(step_bytes):
 def engineer(monkeypatch, profiles, part):
     """Run Agent 2 with scripted replies; returns the result and the prompts it was given."""
 
-    def run(*replies, **kwargs):
+    def run(*replies, max_attempts=3):
         prompts, queue = [], list(replies)
 
         def fake(**call):
@@ -44,7 +44,7 @@ def engineer(monkeypatch, profiles, part):
         mesh, profile = load_cad_mesh(part, "part.step"), profiles["cnc_metal_3axis"]
         baseline = analyze_trimesh(mesh, "part.step", profile, None, include_mesh=False).report
         result = orchestrator.run_redesign_engineer(
-            mesh, "part.step", profile, None, baseline, part, **kwargs
+            mesh, "part.step", profile, None, baseline, part, max_attempts=max_attempts
         )
         return result.loop, prompts
 
@@ -73,9 +73,9 @@ def test_attempts_are_limited(engineer):
     assert loop.best is None
 
 
-def test_one_attempt_turns_retries_off(engineer, monkeypatch):
-    monkeypatch.setenv("FORGEDFM_FIX_ATTEMPTS", "1")
-    loop, prompts = engineer(_reply(30))
+def test_retries_are_off_by_default(engineer, monkeypatch):
+    monkeypatch.delenv("FORGEDFM_FIX_ATTEMPTS", raising=False)
+    loop, prompts = engineer(_reply(30), max_attempts=None)
     assert _statuses(loop) == ["failed"] and len(prompts) == 1
 
 
@@ -118,6 +118,7 @@ def uploaded(part):
 
 
 def test_stream_shows_each_attempt_then_the_review(uploaded, monkeypatch):
+    monkeypatch.setenv("FORGEDFM_FIX_ATTEMPTS", "3")
     replies = [_reply(30), _reply(3.2), {}]
     monkeypatch.setattr(orchestrator, "generate_json_with_tools", lambda **_: {})
     monkeypatch.setattr(orchestrator, "generate_json", lambda **_: replies.pop(0))

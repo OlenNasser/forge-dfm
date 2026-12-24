@@ -3,7 +3,8 @@
 Every attempt starts from the original part and is judged by the same deterministic checks as the
 baseline, so the model can never talk its way past a bad fix. The best verified attempt wins.
 
-Set FORGEDFM_FIX_ATTEMPTS=1 to turn retries off.
+Retries are off by default: in docs/BENCHMARK.md they cost more and fixed nothing extra.
+Set FORGEDFM_FIX_ATTEMPTS=3 to allow them.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ MAX_ATTEMPTS_LIMIT = 5
 
 def max_fix_attempts() -> int:
     raw = os.getenv("FORGEDFM_FIX_ATTEMPTS", "").strip()
-    return min(MAX_ATTEMPTS_LIMIT, max(1, int(raw))) if raw else 3
+    return min(MAX_ATTEMPTS_LIMIT, max(1, int(raw))) if raw else 1
 
 
 def _describe(ops: list[PatchOp]) -> str:

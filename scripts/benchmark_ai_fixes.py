@@ -33,6 +33,7 @@ from backend.app.kernel.engine import analyze_trimesh  # noqa: E402
 from backend.app.kernel.loader import load_cad_mesh  # noqa: E402
 from backend.app.schemas import CustomOverrides  # noqa: E402
 
+MAX_TRIES = 3  # the website itself uses one unless FORGEDFM_FIX_ATTEMPTS says otherwise
 CNC, MOLD, CAST = "cnc_metal_3axis", "injection_molding", "die_casting"
 Shape = cq.Workplane
 
@@ -121,7 +122,7 @@ def run_part(name: str) -> dict[str, Any]:
             return row
         try:
             loop = run_redesign_engineer(
-                mesh, "part.step", profile, overrides, baseline, step_bytes
+                mesh, "part.step", profile, overrides, baseline, step_bytes, max_attempts=MAX_TRIES
             ).loop
         except LLMClientError as exc:
             return {**row, "error": str(exc)}
@@ -160,7 +161,7 @@ def write_report(rows: list[dict[str, Any]], model: str, cost: float, day: str) 
     lines = [
         "# How often do the AI's automatic fixes work?",
         "",
-        f"Run on {day} with `{model}`, up to 3 tries per part. "
+        f"Run on {day} with `{model}`, up to {MAX_TRIES} tries per part. "
         f"The run cost about CA${cost:.2f}.",
         "",
         "| Result | First try | With retries |",
@@ -170,7 +171,8 @@ def write_report(rows: list[dict[str, Any]], model: str, cost: float, day: str) 
         "",
         f"The AI retried {totals['retried']} parts. It turned "
         f"{totals['improved_with_retries'] - totals['improved_first_try']} failures into improvements and cleared the "
-        f"issue on {totals['cleared_with_retries'] - totals['cleared_first_try']} more.",
+        f"issue on {totals['cleared_with_retries'] - totals['cleared_first_try']} more."
+        " The website therefore makes a single try by default.",
         "",
         "A fix only counts when the geometry kernel rebuilt the part, checked it again and scored it "
         "better. The model's own opinion is never used.",
