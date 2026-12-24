@@ -58,34 +58,27 @@ Invoke-Az webapp config set --resource-group $Group --name $App --always-on true
 Invoke-Az webapp update --resource-group $Group --name $App --https-only true --output none
 
 Write-Host "Letting GitHub update this website, and nothing else..."
+# A managed identity needs no rights in the organisation's directory, which schools usually do not give.
 $name = "$App-github"
-$client = Invoke-Az ad app list --filter "displayName eq '$name'" --query "[0].appId" --output tsv
-if (-not $client) { $client = Invoke-Az ad app create --display-name $name --query appId --output tsv }
-$principal = Invoke-Az ad sp list --filter "appId eq '$client'" --query "[0].id" --output tsv
-if (-not $principal) { $principal = Invoke-Az ad sp create --id $client --query id --output tsv }
+$region = (Invoke-Az webapp show --resource-group $Group --name $App --query location --output tsv).Replace(" ", "").ToLower()
+Invoke-Az provider register --namespace Microsoft.ManagedIdentity --wait --output none
+Invoke-Az identity create --resource-group $Group --name $name --location $region --output none
+$client = Invoke-Az identity show --resource-group $Group --name $name --query clientId --output tsv
+$principal = Invoke-Az identity show --resource-group $Group --name $name --query principalId --output tsv
 $site = Invoke-Az webapp show --resource-group $Group --name $App --query id --output tsv
 Invoke-Az role assignment create --role "Website Contributor" --assignee-object-id $principal `
     --assignee-principal-type ServicePrincipal --scope $site --output none
 
 # GitHub signs in as the main branch of this repository, so no password is stored anywhere.
 # Repositories created after 15 July 2026 are identified by number as well as by name.
-$credentials = Invoke-Az ad app federated-credential list --id $client --query "[].name" --output tsv
-if ($credentials -notcontains "github-main") {
-    $owner, $repository = $repoInfo.full_name -split "/"
-    if ([datetime]$repoInfo.created_at -gt [datetime]"2026-07-15") {
-        $owner = "$owner@$($repoInfo.owner.id)"
-        $repository = "$repository@$($repoInfo.id)"
-    }
-    $file = New-TemporaryFile
-    @{
-        name      = "github-main"
-        issuer    = "https://token.actions.githubusercontent.com"
-        subject   = "repo:$owner/${repository}:ref:refs/heads/main"
-        audiences = @("api://AzureADTokenExchange")
-    } | ConvertTo-Json | Set-Content $file -Encoding ascii
-    Invoke-Az ad app federated-credential create --id $client --parameters "@$file" --output none
-    Remove-Item $file
+$owner, $repository = $repoInfo.full_name -split "/"
+if ([datetime]$repoInfo.created_at -gt [datetime]"2026-07-15") {
+    $owner = "$owner@$($repoInfo.owner.id)"
+    $repository = "$repository@$($repoInfo.id)"
 }
+Invoke-Az identity federated-credential create --resource-group $Group --identity-name $name --name github-main `
+    --issuer "https://token.actions.githubusercontent.com" --subject "repo:$owner/${repository}:ref:refs/heads/main" `
+    --audiences "api://AzureADTokenExchange" --output none
 
 $site_host = Invoke-Az webapp show --resource-group $Group --name $App --query defaultHostName --output tsv
 Write-Host "`nWebsite: https://$site_host"
