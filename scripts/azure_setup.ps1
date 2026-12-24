@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$App,          # Website name, must be unique: <App>.azurewebsites.net
     [string]$Group = "forgedfm",
-    [string]$Location = "canadacentral",
+    [string]$Location = "",                              # Empty: the nearest region your subscription allows
     [string]$Sku = "B1",
     [string]$Repo = "OlenNasser/forge-dfm"
 )
@@ -21,8 +21,31 @@ $repoInfo = Invoke-RestMethod "https://api.github.com/repos/$Repo"
 $image = "ghcr.io/$($Repo.ToLower()):" + (Invoke-RestMethod "https://api.github.com/repos/$Repo/commits/main").sha
 
 Write-Host "Creating the website..."
-Invoke-Az group create --name $Group --location $Location --output none
-Invoke-Az appservice plan create --resource-group $Group --name "$App-plan" --is-linux --sku $Sku --output none
+if ((Invoke-Az group exists --name $Group) -ne "true") {
+    $groupLocation = if ($Location) { $Location } else { "canadacentral" }
+    Invoke-Az group create --name $Group --location $groupLocation --output none
+}
+$plan = Invoke-Az appservice plan list --resource-group $Group --query "[?name=='$App-plan'].name" --output tsv
+if (-not $plan) {
+    # Student and trial subscriptions only allow a few regions, listed in a policy on the subscription.
+    $regions = @("canadacentral", "canadaeast", "eastus", "eastus2", "northcentralus", "centralus", "southcentralus", "westus2", "westus3")
+    if ($Location) {
+        $regions = @($Location)
+    } else {
+        $allowed = @(Invoke-Az policy assignment list --query "[].parameters.listOfAllowedLocations.value[]" --output tsv |
+            Where-Object { $_ } | ForEach-Object { $_.Replace(" ", "").ToLower() } | Select-Object -Unique)
+        if ($allowed) {
+            Write-Host "Regions your subscription allows: $($allowed -join ', ')"
+            $regions = @($regions | Where-Object { $allowed -contains $_ }) + @($allowed | Where-Object { $regions -notcontains $_ })
+        }
+    }
+    foreach ($region in $regions) {
+        Write-Host "Trying $region..."
+        & az appservice plan create --resource-group $Group --name "$App-plan" --location $region --is-linux --sku $Sku --output none
+        if ($LASTEXITCODE -eq 0) { $plan = "$App-plan"; Write-Host "Created in $region."; break }
+    }
+    if (-not $plan) { throw "Azure refused the $Sku plan in every region tried: $($regions -join ', '). The reasons are above." }
+}
 $existing = Invoke-Az webapp list --resource-group $Group --query "[?name=='$App'].name" --output tsv
 if (-not $existing) {
     Invoke-Az webapp create --resource-group $Group --plan "$App-plan" --name $App --container-image-name $image --output none
