@@ -1,36 +1,45 @@
 # Running ForgeDFM on Azure
 
-These steps use Azure App Service with the included `Dockerfile`. Azure builds the image, so Docker is
-not needed on your computer. Run them in PowerShell from the repository folder, after `az login`.
+The website runs on Azure App Service from the included `Dockerfile`. After the one-time setup below,
+**updating it is just a push to `main`**: GitHub builds the image, runs the tests inside it, and
+switches the website over only if they pass. Docker is not needed on your computer.
 
-Pick your own unique values for the two names. `B2` has 3.5 GB of memory, which the CAD library needs.
-It is billed by the hour while it exists, so check the current price first and delete it afterwards.
+## One-time setup
+
+1. **Push to `main`** and wait for the "Test and deploy" run under the repository's Actions tab. It
+   publishes the image and skips the Azure step until step 5 is done.
+2. **Make the image public**, so Azure can download it: on your GitHub profile open Packages,
+   `forge-dfm`, Package settings, Change visibility. This cannot be undone. The image holds only what
+   is in this public repository.
+3. **Install the Azure CLI and sign in**:
+
+   ```powershell
+   winget install --exact --id Microsoft.AzureCLI
+   az login
+   ```
+
+4. **Create the website** from the repository folder. Pick your own unique name. `B2` has 3.5 GB of
+   memory, which the CAD library needs. It is billed by the hour while it exists, so check the current
+   price first.
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/azure_setup.ps1 -App forgedfm-yourname
+   ```
+
+5. **Add the five variables** the script prints to the repository. They are identifiers, not passwords.
+6. **Add `GEMINI_API_KEY`** in the Azure portal: the web app, Settings, Environment variables. Never put
+   it in the image, the repository or your command history.
+7. **Deploy**: Actions, "Test and deploy", Run workflow.
+
+## Updating
 
 ```powershell
-$app = "forgedfm-yourname"
-$registry = "forgedfmyourname"
-$group = "forgedfm"
-
-az group create --name $group --location canadacentral
-az acr create --resource-group $group --name $registry --sku Basic --admin-enabled true
-az acr build --registry $registry --image forgedfm:latest .
-az appservice plan create --resource-group $group --name "$app-plan" --is-linux --sku B2
-az webapp create --resource-group $group --plan "$app-plan" --name $app --container-image-name "$registry.azurecr.io/forgedfm:latest"
+git push
 ```
 
-If the site cannot pull the image, open the web app in the Azure portal, then Deployment Center, and
-choose this registry there.
-
-Settings (the storage and data folder keep the spending record across restarts):
-
-```powershell
-az webapp config appsettings set --resource-group $group --name $app --settings WEBSITES_PORT=8000 WEBSITES_ENABLE_APP_SERVICE_STORAGE=true FORGEDFM_DATA_DIR=/home/forgedfm FORGEDFM_TRUST_PROXY=1 FORGEDFM_AI_DAILY_CAD=2 FORGEDFM_AI_MONTHLY_CAD=10 GEMINI_MODEL=gemini-helium
-az webapp config set --resource-group $group --name $app --always-on true
-az webapp update --resource-group $group --name $app --https-only true
-```
-
-Add `GEMINI_API_KEY` yourself in the portal under Environment variables, so it does not end up in your
-command history. Never put it in the image or the repository.
+The website restarts on each update, which forgets parts that visitors have loaded, so avoid pushing
+while someone is being shown the site. The spending record is kept. To go back to an earlier version, revert
+the commit and push. Pull requests are tested but not deployed.
 
 **Keep one instance.** Loaded parts and the spending cap live in one process, so do not scale out.
 
@@ -62,8 +71,8 @@ private model, not an air-gapped one.
 
 ## Afterwards
 
-This deletes the site, the image and everything else in the group:
+This deletes the site and everything else in the group. The image stays on GitHub:
 
 ```powershell
-az group delete --name $group
+az group delete --name forgedfm
 ```

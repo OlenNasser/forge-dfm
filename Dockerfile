@@ -27,6 +27,10 @@ ENV PYTHONUNBUFFERED=1 \
     FORGEDFM_AI_REVIEWS_PER_HOUR=5 \
     FORGEDFM_MAX_UPLOAD_MB=50
 
+# Last, so that a new version reuses every layer above
+ARG VERSION=""
+ENV FORGEDFM_VERSION=$VERSION
+
 EXPOSE 8000
 # One worker on purpose: loaded parts and the spending cap live in this process
 CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

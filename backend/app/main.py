@@ -122,7 +122,8 @@ app.add_middleware(
 
 @app.get("/api/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    # The deployment checks the version to know that the new image is the one answering
+    return {"status": "ok", "version": os.getenv("FORGEDFM_VERSION", "") or "local"}
 
 
 @app.get("/api/local-model")
