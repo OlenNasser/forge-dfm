@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import cadquery as cq
@@ -11,6 +12,7 @@ import trimesh
 
 from backend.app.kernel.checks import (
     _face_chord_error,
+    _facet_lean_error_deg,
     _slice_mesh_to_2d_polygon,
     check_mold_pull_and_draft,
     check_wall_thickness,
@@ -112,6 +114,18 @@ def test_uncored_boss_is_thick_but_ribbed_plate_is_not(to_mesh):
     assert check_wall_thickness(ribbed, None, 4.0) == []
 
 
+def test_small_boss_does_not_paint_a_whole_thin_plate_as_thick(to_mesh):
+    """Each large triangle's centre sits over a small boss; the rest of the plate is 3 mm."""
+    plate = cq.Workplane().box(90, 90, 3)
+    bosses = plate.faces("<Z").workplane().pushPoints(
+        [(x, y) for x in (-15, 15) for y in (-15, 15)]
+    ).rect(6, 6).extrude(6)
+    mesh = to_mesh(bosses)
+    assert np.max(mesh.area_faces) > 1000
+    for defect in check_wall_thickness(mesh, None, 4.0):
+        assert np.max(mesh.area_faces[defect.face_indices]) < 100
+
+
 def test_wall_just_under_the_limit_is_not_thick():
     assert check_wall_thickness(box((60, 60, 3.9)), None, 4.0) == []
 
@@ -197,6 +211,30 @@ def test_curved_walls_do_not_create_tessellation_false_positives(sections):
     mesh = trimesh.Trimesh(vertices, mesh.faces)
     _, defects = check_mold_pull_and_draft(mesh, 1.0)
     assert not {"negative_draft", "undercut"} & {d.defect_type for d in defects}
+
+
+def test_skewed_facets_of_a_vertical_wall_never_exceed_the_lean_allowance():
+    """Skewed triangles on a straight bore lean by more than sag / height; none may read as draft."""
+    rng = np.random.default_rng(0)
+    radius = 60.0
+    angles = rng.uniform(0.0, 0.3, (500, 3))
+    heights = rng.uniform(0.0, 15.0, (500, 3))
+    points = np.stack([radius * np.cos(angles), radius * np.sin(angles), heights], axis=2)
+    mesh = trimesh.Trimesh(points.reshape(-1, 3), np.arange(1500).reshape(-1, 3), process=False)
+    lean = np.degrees(np.arcsin(np.abs(mesh.face_normals[:, 2])))
+    sag = radius * (1.0 - np.cos(np.ptp(angles, axis=1) / 2.0))
+    assert np.max(lean) > 2.0
+    assert np.all(lean <= _facet_lean_error_deg(mesh, sag) + 0.01)
+
+
+@pytest.mark.parametrize("taper", [1.25, 2.0, 4.0])
+def test_curved_reverse_taper_is_still_die_lock(to_mesh, taper):
+    """A round blind pocket that narrows towards its opening really does lock on the core."""
+    narrowing = 25 * math.tan(math.radians(taper))
+    pocket = cq.Solid.makeCone(20, 20 - narrowing, 25, cq.Vector(0, 0, 5))
+    part = cq.Workplane().circle(30).extrude(30).cut(cq.Workplane(obj=pocket))
+    _, defects = check_mold_pull_and_draft(to_mesh(part), 1.0)
+    assert "negative_draft" in {d.defect_type for d in defects}
 
 
 def test_chord_error_is_zero_on_flat_faces_and_positive_on_curves():

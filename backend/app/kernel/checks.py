@@ -246,6 +246,18 @@ def _face_chord_error(mesh: trimesh.Trimesh) -> np.ndarray:
     return error
 
 
+def _facet_lean_error_deg(mesh: trimesh.Trimesh, chord_error: np.ndarray) -> np.ndarray:
+    """Estimate how far (deg) each wall facet may lean in Z from the curved wall it approximates.
+
+    The sine of the lean is the sag across the facet over its lever arm. A skewed triangle's arm is
+    much shorter than its overall height: it is twice the area over the horizontal span.
+    """
+    xy = np.asarray(mesh.triangles, dtype=np.float64)[:, :, :2]
+    span = np.max(np.linalg.norm(xy - np.roll(xy, 1, axis=1), axis=2), axis=1)
+    lever = 2.0 * np.asarray(mesh.area_faces, dtype=np.float64) / np.maximum(span, 1e-6)
+    return np.degrees(np.arcsin(np.minimum(chord_error / np.maximum(lever, 1e-6), 1.0)))
+
+
 def _confirm_coarse_cluster(
     cluster: np.ndarray,
     face_areas: np.ndarray,
@@ -932,11 +944,8 @@ def check_mold_pull_and_draft(
         )
 
     chord_error = _face_chord_error(mesh)
-    face_heights = np.ptp(vertices[faces][:, :, 2], axis=1)
     # A facet on a curved wall can lean several degrees away from the surface it approximates
-    draft_error_deg = np.degrees(
-        np.arctan2(chord_error, np.maximum(face_heights, 1e-6))
-    )
+    draft_error_deg = _facet_lean_error_deg(mesh, chord_error)
 
     def _blocked_fraction(cluster: np.ndarray) -> np.ndarray:
         """Fraction of each face blocked along its own pull side, at both 0.02 mm and 0.18 mm.
@@ -1644,10 +1653,34 @@ def check_wall_thickness(
 
     if max_wall_mm is not None and np.any(full_thick):
         max_wall = float(max_wall_mm)
-        raw_thick = np.flatnonzero(full_thick)
+        min_thick_cluster_area = 40.0
+        all_areas = np.asarray(mesh.area_faces, dtype=np.float64)
         thick_indices = _filter_small_face_clusters(
-            mesh, raw_thick, min_cluster_area_mm2=40.0
+            mesh, np.flatnonzero(full_thick), min_cluster_area_mm2=min_thick_cluster_area
         )
+        if thick_indices.size > 0:
+            # A flag may come from one ray that met a rib or boss, or from a neighbouring face.
+            # Measure every flagged face itself, and large ones across their whole area.
+            thick_fraction = np.zeros(n_faces, dtype=np.float64)
+            is_large = all_areas[thick_indices] >= 5.0
+            for group, subdivisions in ((thick_indices[is_large], 6), (thick_indices[~is_large], 1)):
+                if group.size == 0:
+                    continue
+                pts, owners = _triangle_sample_points(mesh, group, subdivisions)
+                pt_thickness, _, pt_thick = _measure_walls(
+                    mesh, pts, owners, None, max_wall_mm, clearance
+                )
+                thick_fraction[group] = pt_thick.reshape(group.size, -1).mean(axis=1)
+                face_thickness[group] = np.max(
+                    np.where(pt_thick, pt_thickness, 0.0).reshape(group.size, -1), axis=1
+                )
+            thick_parts = [
+                _confirm_coarse_cluster(
+                    cluster, all_areas, thick_fraction[cluster], min_thick_cluster_area
+                )
+                for cluster in _get_connected_clusters(mesh, thick_indices)
+            ]
+            thick_indices = np.concatenate(thick_parts)
         if thick_indices.size > 0:
             max_measured = float(np.nanmax(face_thickness[thick_indices]))
             defects.append(
