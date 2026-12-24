@@ -11,19 +11,15 @@ switches the website over only if they pass. Docker is not needed on your comput
 2. **Make the image public**, so Azure can download it: on your GitHub profile open Packages,
    `forge-dfm`, Package settings, Change visibility. This cannot be undone. The image holds only what
    is in this public repository.
-3. **Install the Azure CLI and sign in**:
+3. **Open Azure Cloud Shell** at https://shell.azure.com and sign in. It is a terminal in the browser with
+   the Azure tools ready, so nothing is installed on your computer.
+4. **Create the website** from there. Pick your own unique name. `B2` has 3.5 GB of memory, which the CAD
+   library needs. It is billed by the hour while it exists, so check the current price first.
 
-   ```powershell
-   winget install --exact --id Microsoft.AzureCLI
-   az login
-   ```
-
-4. **Create the website** from the repository folder. Pick your own unique name. `B2` has 3.5 GB of
-   memory, which the CAD library needs. It is billed by the hour while it exists, so check the current
-   price first.
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts/azure_setup.ps1 -App forgedfm-yourname
+   ```bash
+   git clone https://github.com/OlenNasser/forge-dfm.git
+   cd forge-dfm
+   pwsh scripts/azure_setup.ps1 -App forgedfm-yourname
    ```
 
 5. **Add the five variables** the script prints to the repository. They are identifiers, not passwords.

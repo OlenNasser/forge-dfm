@@ -1,5 +1,5 @@
 # One-time setup: creates the website on Azure and lets GitHub Actions update it on every push.
-# Run "az login" first. Safe to run again. See docs/AZURE.md.
+# Run it in Azure Cloud Shell, or after "az login". Safe to run again. See docs/AZURE.md.
 param(
     [Parameter(Mandatory = $true)][string]$App,          # Website name, must be unique: <App>.azurewebsites.net
     [string]$Group = "forgedfm",
