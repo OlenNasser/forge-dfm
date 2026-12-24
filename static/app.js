@@ -116,6 +116,8 @@ const el = {
   aiToolTraceCount: document.getElementById("aiToolTraceCount"),
   aiToolTraceList: document.getElementById("aiToolTraceList"),
   aiStrategistBody: document.getElementById("aiStrategistBody"),
+  aiProgress: document.getElementById("aiProgress"),
+  aiFixAttempts: document.getElementById("aiFixAttempts"),
   aiEngineerBody: document.getElementById("aiEngineerBody"),
   aiCadQueryCode: document.getElementById("aiCadQueryCode"),
   copyCadQueryBtn: document.getElementById("copyCadQueryBtn"),
@@ -662,7 +664,7 @@ async function uploadFile(file) {
  * POST a request about the current part. The server keeps only recent parts in memory and forgets
  * them on restart, so if it no longer has this one, send the file again and retry once.
  */
-async function postForCurrentPart(url, body) {
+async function postForCurrentPart(url, body, read = (res) => res.json()) {
   const send = () =>
     fetch(url, {
       method: "POST",
@@ -672,7 +674,7 @@ async function postForCurrentPart(url, body) {
 
   const requestedId = state.currentMeshId;
   const res = await send();
-  if (res.ok) return res.json();
+  if (res.ok) return read(res);
 
   const detail = await readErrorDetail(res);
   const forgotten = res.status === 404 && detail.startsWith("Cached mesh not found");
@@ -685,7 +687,7 @@ async function postForCurrentPart(url, body) {
   state.currentMeshId = data.mesh_id;
   const retry = await send();
   if (!retry.ok) throw new Error(await readErrorDetail(retry));
-  return retry.json();
+  return read(retry);
 }
 
 // ---------------------------------------------------------------------------
@@ -2035,6 +2037,12 @@ function renderAiReview(data) {
       '<p class="text-slate-500">No feature-tree edits returned.</p>';
   }
 
+  const attempts = Array.isArray(data.fix_attempts) ? data.fix_attempts : [];
+  el.aiFixAttempts.classList.toggle("hidden", attempts.length === 0);
+  el.aiFixAttempts.innerHTML =
+    `<p class="text-[10px] uppercase tracking-wider text-slate-400">Automatic fixes tested by the kernel</p>` +
+    attempts.map(fixAttemptHtml).join("");
+
   // Conditional Verified Auto-Patch Banner (NEVER shown if verified_patch is null)
   const vp = data.verified_patch || null;
   state.lastVerifiedPatch = vp;
@@ -2078,6 +2086,58 @@ function renderAiReview(data) {
 }
 
 /** Drop the review of a previous part, whose patch buttons no longer apply. */
+const AI_STAGES = {
+  strategist: "Process strategist is testing options…",
+  engineer: "Redesign engineer is working on a fix…",
+  critic: "Cost critic is weighing the result…",
+};
+
+function fixAttemptHtml(attempt) {
+  const styles = {
+    verified: ["text-emerald-300", "Verified"],
+    rejected: ["text-amber-300", "No improvement"],
+    failed: ["text-red-300", "Failed"],
+  };
+  const [color, label] = styles[attempt.status] || styles.failed;
+  const left = (attempt.remaining || []).map(formatDefectType).join(", ");
+  return `
+    <div class="rounded-md bg-surface-950/90 border border-slate-800 p-2 text-[10.5px] leading-snug">
+      <p class="text-slate-200"><span class="font-semibold ${color}">Try ${Number(attempt.number)}: ${label}.</span> ${escapeHtml(attempt.fix)}</p>
+      <p class="text-slate-400">${escapeHtml(attempt.reason)}${left ? ` Still open: ${escapeHtml(left)}.` : ""}</p>
+    </div>`;
+}
+
+function showAiProgress(event) {
+  // One line per step: only the latest one is still running
+  el.aiProgress.querySelectorAll(".animate-pulse").forEach((p) => p.classList.remove("animate-pulse"));
+  el.aiProgress.insertAdjacentHTML(
+    "beforeend",
+    event.stage === "attempt"
+      ? fixAttemptHtml(event.attempt)
+      : `<p class="animate-pulse">${escapeHtml(AI_STAGES[event.stage] || "Working…")}</p>`
+  );
+}
+
+/** Read a review sent as server-sent events, passing each progress step on as it arrives. */
+async function readAiReviewStream(res, onProgress) {
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) throw new Error("The connection closed before the review finished. Please try again.");
+    buffer += value;
+    const messages = buffer.split("\n\n");
+    buffer = messages.pop();
+    for (const message of messages) {
+      if (!message.startsWith("data: ")) continue;
+      const event = JSON.parse(message.slice(6));
+      if (event.type === "result") return event.review;
+      if (event.type === "error") throw new Error(event.detail);
+      onProgress(event);
+    }
+  }
+}
+
 function clearAiReview() {
   state.lastVerifiedPatch = null;
   el.aiReviewResults.classList.add("hidden");
@@ -2107,13 +2167,17 @@ async function runAiReview() {
 
   // The rest of the site stays usable meanwhile, so another part may be open by the time this ends
   const reviewedFile = state.currentFile;
+  el.aiProgress.innerHTML = "";
+  el.aiProgress.classList.remove("hidden");
   try {
-    const data = await postForCurrentPart("/api/ai-review", {
+    const data = await postForCurrentPart("/api/ai-review/stream", {
       process_id: state.selectedProfileId,
       overrides: buildOverridesPayload(),
       mode: state.inferenceMode,
       user_notes: el.aiUserNotesInput.value.trim() || null,
-    });
+    }, (res) => readAiReviewStream(res, (event) => {
+      if (state.currentFile === reviewedFile) showAiProgress(event);
+    }));
     if (state.currentFile !== reviewedFile) return;
     renderAiReview(data);
     el.aiReviewResults.classList.remove("hidden");
@@ -2123,6 +2187,7 @@ async function runAiReview() {
     el.aiReviewError.classList.remove("hidden");
   } finally {
     state.isReviewing = false;
+    el.aiProgress.classList.add("hidden");
     el.aiReviewSpinner.classList.add("hidden");
     el.runAiReviewBtnLabel.textContent = "Run 3-Agent AI Review";
     el.runAiReviewBtn.disabled = !state.currentMeshId || state.isUploading || state.isAnalyzing;

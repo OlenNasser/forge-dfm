@@ -564,6 +564,8 @@
           </button>
         </div>
 
+        <div id="aiProgress" role="status" class="hidden rounded-lg bg-surface-850 border border-slate-800 p-3 space-y-1.5 text-[11px] text-slate-300"></div>
+
         <div id="aiReviewError" class="hidden rounded-lg bg-red-950/90 border border-red-500/50 p-3 text-xs text-red-200 leading-relaxed"></div>
 
         <div id="aiReviewEmpty" class="rounded-lg border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400 space-y-1">
@@ -603,6 +605,7 @@
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-300 border border-violet-500/30">Feature Tree</span>
             </div>
             <div id="aiEngineerBody" class="space-y-2 text-[11px] text-slate-300 leading-relaxed"></div>
+            <div id="aiFixAttempts" class="hidden space-y-1.5"></div>
 
             <!-- Conditional Verified Auto-Patch Ready Banner (hidden unless review.verified_patch != null) -->
             <div id="verifiedPatchCard" class="hidden rounded-lg bg-emerald-950/50 border border-emerald-500/50 p-3 space-y-2.5">
@@ -716,6 +719,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=13"></script>
+  <script type="module" src="/app.js?v=14"></script>
 </body>
 </html>

@@ -293,6 +293,18 @@ class VerifiedPatch(BaseModel):
     summary: str
 
 
+class FixAttempt(BaseModel):
+    """One automatic fix the AI proposed and what the geometry kernel said about it."""
+
+    number: int
+    fix: str
+    status: Literal["verified", "rejected", "failed"]
+    reason: str = ""
+    score: Optional[int] = None
+    defects: Optional[int] = None
+    remaining: list[str] = Field(default_factory=list, description="Fixable defects still present")
+
+
 class AIReviewResponse(BaseModel):
     """Structured multi-agent engineering review response returned by POST /api/ai-review."""
 
@@ -303,4 +315,5 @@ class AIReviewResponse(BaseModel):
     strategist: dict = Field(default_factory=dict)
     redesign_engineer: dict = Field(default_factory=dict)
     cost_critic: dict = Field(default_factory=dict)
+    fix_attempts: list[FixAttempt] = Field(default_factory=list)
     verified_patch: Optional[VerifiedPatch] = None

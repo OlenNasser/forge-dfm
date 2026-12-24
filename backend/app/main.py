@@ -4,20 +4,21 @@ import gc
 import hashlib
 import json
 import os
+import queue
 import threading
 import time
 import uuid
 from collections import OrderedDict, defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Iterator, Optional
 from urllib.parse import quote
 
 import trimesh
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
@@ -70,6 +71,7 @@ MAX_UPLOAD_MB = int(os.getenv("FORGEDFM_MAX_UPLOAD_MB", "250"))
 
 # Finished cloud reviews, so asking the same question about the same part again costs nothing
 MAX_REVIEWS = 32
+STREAM_PING_SECONDS = 15.0
 _REVIEW_CACHE: OrderedDict[str, tuple[AIReviewResponse, Optional[dict[str, Any]]]] = OrderedDict()
 AI_RATE_LIMIT_WINDOW_S = 3600.0
 _AI_RATE_LIMIT_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
@@ -486,8 +488,13 @@ def _reuse_review(review: AIReviewResponse, patch_entry: Optional[dict[str, Any]
     return review.model_copy(update={"verified_patch": patch})
 
 
-@app.post("/api/ai-review", response_model=AIReviewResponse)
-def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
+ReportProgress = Callable[[dict[str, Any]], None]
+
+
+def _prepare_review(
+    req: AIReviewRequest, request: Request
+) -> Callable[[ReportProgress], AIReviewResponse]:
+    """Check the request and the visitor's limit now; the returned function does the slow part."""
     if req.process_id not in PROFILES_BY_ID:
         raise HTTPException(status_code=404, detail=f"Unknown process_id: '{req.process_id}'.")
 
@@ -502,12 +509,12 @@ def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
         with _CACHE_LOCK:
             saved = _REVIEW_CACHE.get(review_key)
         if saved is not None:
-            return _reuse_review(*saved)
+            return lambda _report_progress: _reuse_review(*saved)
 
     # Counted only once the request is valid, so a reloaded part does not use up a review
     _check_ai_rate_limit(request)
 
-    try:
+    def run(report_progress: ReportProgress) -> AIReviewResponse:
         review = run_ai_review_board(
             mesh=cached_mesh,
             filename=filename,
@@ -518,15 +525,61 @@ def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
             user_notes=req.user_notes,
             step_bytes=step_bytes,
             register_patched_mesh=_register_patched_mesh,
+            report_progress=report_progress,
         )
         if req.mode == "cloud":
             _save_review(review_key, review)
         return review
+
+    return run
+
+
+@app.post("/api/ai-review", response_model=AIReviewResponse)
+def ai_review(req: AIReviewRequest, request: Request) -> AIReviewResponse:
+    run = _prepare_review(req, request)
+    try:
+        return run(lambda _event: None)
     except LLMClientError as exc:
         status_code = 503 if req.mode == "local" else 502
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/ai-review/stream")
+def ai_review_stream(req: AIReviewRequest, request: Request) -> StreamingResponse:
+    """Same review, reporting each step as it happens (server-sent events)."""
+    run = _prepare_review(req, request)
+    events: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+
+    def work() -> None:
+        try:
+            review = run(lambda event: events.put({"type": "progress", **event}))
+            events.put({"type": "result", "review": review.model_dump(mode="json")})
+        except (LLMClientError, ValueError) as exc:
+            events.put({"type": "error", "detail": str(exc)})
+        except Exception as exc:
+            print(f"[AI REVIEW] failed: {exc!r}", flush=True)
+            events.put({"type": "error", "detail": "The AI review stopped unexpectedly."})
+
+    def stream() -> Iterator[str]:
+        threading.Thread(target=work, daemon=True).start()
+        while True:
+            try:
+                event = events.get(timeout=STREAM_PING_SECONDS)
+            except queue.Empty:
+                # Keeps proxies from closing a connection that looks idle
+                yield ": still working\n\n"
+                continue
+            yield f"data: {json.dumps(event)}\n\n"
+            if event["type"] != "progress":
+                return
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 if STATIC_DIR.exists():

@@ -332,14 +332,45 @@ def try_apply_patch(
     baseline_report: GeometryReport,
     orient_mat: Optional[np.ndarray] = None,
 ) -> Optional[dict[str, Any]]:
-    """Apply declarative ops to a STEP file in a subprocess and keep the result only if DFM improves.
+    """Apply ops and return the patched part, or None unless its DFM result improves."""
+    outcome = evaluate_patch(
+        step_bytes, ops, filename, profile, overrides, baseline_report, orient_mat
+    )
+    return outcome if outcome["status"] == "verified" else None
+
+
+def _failed(reason: str) -> dict[str, Any]:
+    return {"status": "failed", "reason": reason}
+
+
+def _plain_reason(note: str) -> str:
+    """Keep the worker's own explanation, but never internal paths or library errors."""
+    kind, _, message = note.partition(": ")
+    if kind == "RuntimeError" and message and "\\" not in message and "/" not in message:
+        return message
+    return "The CAD library could not build this fix."
+
+
+def evaluate_patch(
+    step_bytes: bytes,
+    ops: list[PatchOp],
+    filename: str,
+    profile: dict[str, Any],
+    overrides: Optional[CustomOverrides],
+    baseline_report: GeometryReport,
+    orient_mat: Optional[np.ndarray] = None,
+) -> dict[str, Any]:
+    """Apply declarative ops to a STEP file in a subprocess and judge the result by its DFM checks.
+
+    Returns `status` ("verified", "rejected" for no improvement, or "failed") and a `reason`, plus
+    the patched mesh, STEP bytes and report whenever the geometry could be built.
 
     The patched STEP comes back in the original CAD frame, so re-analysis (and the preview) applies
     the user's build axis exactly once, the same way it was applied to the baseline.
     """
     if not step_bytes or not ops:
         print("[PATCH] skipped: no STEP bytes or no operations", flush=True)
-        return None
+        return _failed("There was no STEP file or no operation to apply.")
 
     try:
         with tempfile.TemporaryDirectory(prefix="forgedfm_patch_") as tmp_dir:
@@ -373,20 +404,20 @@ def try_apply_patch(
                 err_lines = (proc.stderr or proc.stdout or "").strip().splitlines()
                 note = err_lines[-1][:180] if err_lines else f"rc={proc.returncode}"
                 print(f"[PATCH] failed subprocess: {note}", flush=True)
-                return None
+                return _failed(_plain_reason(note))
 
             print(f"[PATCH] applied: {(proc.stdout or '').strip()[-200:]}", flush=True)
             patched_step_bytes = out_path.read_bytes()
     except subprocess.TimeoutExpired:
         print("[PATCH] failed subprocess: timeout (>12s)", flush=True)
-        return None
+        return _failed("Building the fix took too long.")
     except Exception as exc:
         print(f"[PATCH] failed subprocess: {exc}", flush=True)
-        return None
+        return _failed("The fix could not be applied.")
 
     if not patched_step_bytes:
         print("[PATCH] failed subprocess: empty output STEP", flush=True)
-        return None
+        return _failed("The fix produced an empty part.")
 
     try:
         patched_mesh = load_cad_mesh(file_bytes=patched_step_bytes, filename=filename)
@@ -400,13 +431,18 @@ def try_apply_patch(
         patched_report = patched_res.report
     except Exception as exc:
         print(f"[PATCH] failed subprocess: re-verify error ({exc})", flush=True)
-        return None
+        return _failed("The fixed part could not be checked.")
 
     base_score = baseline_report.manufacturability_score
     new_score = patched_report.manufacturability_score
     base_d = len(baseline_report.defects)
     new_d = len(patched_report.defects)
 
+    built = {
+        "patched_mesh": patched_mesh,
+        "patched_step_bytes": patched_step_bytes,
+        "patched_report": patched_report,
+    }
     improved_score = new_score > base_score
     same_score_fewer_defects = new_score >= base_score and new_d < base_d
     if not (improved_score or same_score_fewer_defects):
@@ -415,17 +451,15 @@ def try_apply_patch(
             f"({base_score}->{new_score}, defects {base_d}->{new_d})",
             flush=True,
         )
-        return None
+        reason = f"No improvement: score {base_score} to {new_score}, issues {base_d} to {new_d}."
+        return {"status": "rejected", "reason": reason, **built}
 
     print(
         f"[PATCH] VERIFIED SUCCESS: score {base_score}->{new_score}, defects {base_d}->{new_d}",
         flush=True,
     )
-    return {
-        "patched_mesh": patched_mesh,
-        "patched_step_bytes": patched_step_bytes,
-        "patched_report": patched_report,
-    }
+    reason = f"Score {base_score} to {new_score}, issues {base_d} to {new_d}."
+    return {"status": "verified", "reason": reason, **built}
 
 
 def _run_worker(job_path: str) -> None:
