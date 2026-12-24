@@ -28,6 +28,7 @@ const state = {
   shootoutRun: 0,
   analyzedSettings: null, // settings the shown results were computed with
   loadedPrompt: "",
+  costQuantity: 100,
 };
 
 // ---------------------------------------------------------------------------
@@ -90,6 +91,12 @@ const el = {
   assessmentBadge: document.getElementById("assessmentBadge"),
   assessmentSubtitle: document.getElementById("assessmentSubtitle"),
   assessmentBody: document.getElementById("assessmentBody"),
+  costCard: document.getElementById("costCard"),
+  costQuantityGroup: document.getElementById("costQuantityGroup"),
+  costBody: document.getElementById("costBody"),
+  reportBtn: document.getElementById("reportBtn"),
+  shootoutCostHeader: document.getElementById("shootoutCostHeader"),
+  verifiedPatchCost: document.getElementById("verifiedPatchCost"),
   defectCountBadge: document.getElementById("defectCountBadge"),
   defectsList: document.getElementById("defectsList"),
 
@@ -622,6 +629,21 @@ function formatVolume(cm3) {
   return `${(value * 1000).toFixed(1)} mm³`;
 }
 
+function formatMoney(dollars) {
+  const digits = dollars < 100 ? 2 : 0;
+  return dollars.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/** Cost of one part when `quantity` are made, counting one-off costs across the batch. */
+function costPerPart(lines, quantity) {
+  return lines.reduce((sum, line) => sum + line.per_part + line.one_off / quantity, 0);
+}
+
 function formatSetting(value, unit) {
   if (unit === "ratio") return `${value} : 1`;
   if (Number(value) === 1 && /s$/.test(unit || "")) return `${value} ${unit.slice(0, -1)}`;
@@ -923,6 +945,8 @@ function resetScorecardForLoadedPart(uploadData) {
       ? Number(uploadData.triangle_count).toLocaleString()
       : "—";
 
+  el.costCard.classList.add("hidden");
+  el.reportBtn.classList.add("hidden");
   el.assessmentTitle.textContent = "Process Assessment";
   el.assessmentBadge.textContent = "—";
   el.assessmentBadge.className =
@@ -1155,6 +1179,8 @@ function renderScorecard(report) {
     report.triangle_count !== undefined ? Number(report.triangle_count).toLocaleString() : "—";
 
   renderProcessAssessment(report);
+  renderCost(report.cost_estimate);
+  el.reportBtn.classList.remove("hidden");
   renderDefectsList(report.defects || []);
 }
 
@@ -1347,6 +1373,109 @@ function renderProcessAssessment(report) {
   el.assessmentTitle.textContent = "Process Assessment";
   el.assessmentSubtitle.textContent = "No process-specific metrics available";
   el.assessmentBadge.textContent = "—";
+}
+
+function renderCost(estimate) {
+  el.costCard.classList.toggle("hidden", !estimate);
+  if (!estimate) return;
+
+  el.costQuantityGroup.querySelectorAll("button").forEach((b) => {
+    const active = Number(b.dataset.quantity) === state.costQuantity;
+    b.setAttribute("aria-pressed", String(active));
+    b.className =
+      "px-2 py-0.5 rounded transition-colors " +
+      (active ? "bg-slate-800 text-slate-100" : "text-slate-400 hover:text-slate-200");
+  });
+  if (!estimate.available) {
+    el.costBody.innerHTML = `<p class="text-slate-400">${escapeHtml(estimate.reason)}</p>`;
+    return;
+  }
+
+  const quantity = state.costQuantity;
+  const total = costPerPart(estimate.lines, quantity);
+  const avoidable = costPerPart(estimate.lines.filter((l) => l.avoidable), quantity);
+  el.costBody.innerHTML = `
+    <p class="text-base font-mono font-bold text-slate-100">${formatMoney(total)}
+      <span class="text-[11px] font-normal text-slate-400">per part${quantity > 1 ? `, making ${quantity.toLocaleString()}` : ""}</span>
+    </p>
+    ${
+      avoidable > 0
+        ? `<p class="text-amber-300">About ${formatMoney(avoidable)} of this comes from the issues found.</p>`
+        : ""
+    }
+    <div class="space-y-1 pt-1.5 border-t border-slate-800/80">
+      ${estimate.lines
+        .map(
+          (line) => `
+        <div class="flex items-start justify-between gap-3">
+          <span class="${line.avoidable ? "text-amber-300" : "text-slate-400"}">${escapeHtml(line.label)}</span>
+          <span class="font-mono text-slate-200 shrink-0">${formatMoney(costPerPart([line], quantity))}</span>
+        </div>`
+        )
+        .join("")}
+    </div>`;
+}
+
+/** Print a one-page report; the browser's print window can save it as a PDF. */
+function printReport() {
+  const report = state.currentReport;
+  if (!report) return;
+
+  let picture = "";
+  if (viewerReady) {
+    // The canvas is only readable right after it is drawn
+    renderer.render(scene, camera);
+    picture = `<img src="${renderer.domElement.toDataURL("image/png")}" alt="Part with issues highlighted">`;
+  }
+  const profile = state.profilesById.get(report.process_id);
+  const estimate = report.cost_estimate;
+  const quantities = [1, 100, 1000];
+  const issues = (report.defects || [])
+    .map(
+      (d) => `<tr><td>${escapeHtml(d.severity)}</td><td>${escapeHtml(
+        d.id === "extrusion_secondary_ops" ? "Secondary Machining" : formatDefectType(d.defect_type)
+      )}</td><td>${escapeHtml(d.summary)}</td></tr>`
+    )
+    .join("");
+  const cost = !estimate?.available
+    ? `<p>${escapeHtml(estimate?.reason || "Not available.")}</p>`
+    : `<table><tr><th></th>${quantities.map((q) => `<th>Making ${q.toLocaleString()}</th>`).join("")}</tr>
+       <tr><td>Per part</td>${quantities.map((q) => `<td>${formatMoney(costPerPart(estimate.lines, q))}</td>`).join("")}</tr>
+       <tr><td>Of which caused by the issues</td>${quantities
+         .map((q) => `<td>${formatMoney(costPerPart(estimate.lines.filter((l) => l.avoidable), q))}</td>`)
+         .join("")}</tr></table>
+       <p class="note">Rough estimate in US dollars from typical shop rates, for comparing options. Not a quote.</p>`;
+
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  frame.srcdoc = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+    <title>ForgeDFM report - ${escapeHtml(report.filename)}</title><style>
+      @page { margin: 14mm; }
+      body { font: 11px/1.45 system-ui, sans-serif; color: #111; }
+      h1 { font-size: 18px; margin: 0; } h2 { font-size: 12px; margin: 14px 0 4px; }
+      .top { display: flex; justify-content: space-between; align-items: flex-start; }
+      .score { font-size: 24px; font-weight: 700; text-align: right; } .score p { font-size: 12px; }
+      img { display: block; width: 100%; max-height: 80mm; object-fit: contain; background: #080c14; margin-top: 8px;
+            print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      table { width: 100%; border-collapse: collapse; } td, th { text-align: left; vertical-align: top;
+        border-bottom: 1px solid #ddd; padding: 3px 6px 3px 0; } p { margin: 3px 0; } .note { color: #555; }
+    </style></head><body>
+    <div class="top"><div><h1>${escapeHtml(report.filename)}${state.originalMeshId ? " (patched)" : ""}</h1>
+      <p>${escapeHtml(profile?.name || report.process_id)}</p>
+      <p class="note">ForgeDFM report, ${new Date().toLocaleDateString()}</p></div>
+      <div class="score">${Number(report.manufacturability_score)} / 100<p>${escapeHtml(report.verdict.replaceAll("_", " "))}</p></div></div>
+    ${picture}
+    <h2>Part</h2><p>${report.bounding_box_mm.map((v) => Number(v).toFixed(1)).join(" × ")} mm, ${formatVolume(report.volume_cm3)}.
+      Orientation: ${escapeHtml(report.selected_orientation)}</p>
+    <h2>Issues found</h2>${issues ? `<table><tr><th>Severity</th><th>Issue</th><th>Details</th></tr>${issues}</table>` : "<p>None.</p>"}
+    <h2>Rough cost</h2>${cost}
+    </body></html>`;
+  frame.addEventListener("load", () => {
+    frame.contentWindow.addEventListener("afterprint", () => setTimeout(() => frame.remove(), 500));
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  });
+  document.body.appendChild(frame);
 }
 
 function formatDefectType(type) {
@@ -1618,6 +1747,14 @@ function bindEvents() {
     syncStaleNotice();
   });
 
+  el.costQuantityGroup.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.costQuantity = Number(btn.dataset.quantity);
+    renderCost(state.currentReport?.cost_estimate);
+  });
+  el.reportBtn.addEventListener("click", printReport);
+
   // Analyze button
   el.analyzeBtn.addEventListener("click", () => runAnalysis());
 
@@ -1706,6 +1843,7 @@ function closeShootoutModal() {
 }
 
 function renderShootoutResults(data) {
+  el.shootoutCostHeader.textContent = `Cost Each (of ${state.costQuantity.toLocaleString()})`;
   const results = Array.isArray(data?.results) ? data.results : [];
   el.shootoutMeta.textContent = `${data.filename} • ${results.length} processes ranked in ${formatDuration(data.elapsed_ms)}`;
   el.shootoutTableBody.innerHTML = "";
@@ -1745,6 +1883,11 @@ function renderShootoutResults(data) {
       <td class="py-2.5 px-2.5">
         <span class="inline-flex px-2 py-0.5 rounded-full border font-mono text-[10px] font-semibold whitespace-nowrap ${verClass}">${String(item.verdict || "").replaceAll("_", " ")}</span>
       </td>
+      <td class="py-2.5 px-2.5 text-right font-mono text-slate-200 whitespace-nowrap" title="${escapeHtml(item.cost_estimate?.reason || "Rough cost per part in US dollars, not a quote")}">${
+        item.cost_estimate?.available
+          ? formatMoney(costPerPart(item.cost_estimate.lines, state.costQuantity))
+          : "—"
+      }</td>
       <td class="py-2.5 px-2.5 font-mono text-[11px] text-slate-400 whitespace-nowrap" title="${escapeHtml(item.selected_orientation)}">${escapeHtml(String(item.selected_orientation).replace(/\s*\(Auto.*\)$/, ""))}</td>
       <td class="py-2.5 px-2.5 text-[11px] text-slate-300 min-w-[12rem]">${escapeHtml(item.key_finding)}</td>
       <td class="py-2.5 px-2.5 text-right">
@@ -1900,6 +2043,14 @@ function renderAiReview(data) {
     const defLabel = defDelta === 0 ? "defects unchanged" : `${vp.baseline_defects} → ${vp.patched_defects} defects`;
     el.verifiedPatchScorePill.textContent = `Score ${vp.baseline_score} → ${vp.patched_score}`;
     el.verifiedPatchSummary.textContent = `${vp.summary || "Auto-patch verified."} (${defLabel})`;
+    const costsKnown = vp.baseline_cost?.available && vp.patched_cost?.available;
+    el.verifiedPatchCost.classList.toggle("hidden", !costsKnown);
+    if (costsKnown) {
+      const [before, after] = [vp.baseline_cost, vp.patched_cost].map((c) =>
+        formatMoney(costPerPart(c.lines, state.costQuantity))
+      );
+      el.verifiedPatchCost.textContent = `Rough cost ${before} → ${after} per part (× ${state.costQuantity.toLocaleString()})`;
+    }
     el.aiCadQueryCode.textContent = vp.cadquery_code || JSON.stringify(vp.patch_ops || [], null, 2);
     el.verifiedPatchCard.classList.remove("hidden");
   } else if (el.verifiedPatchCard) {

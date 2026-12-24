@@ -475,6 +475,14 @@
           </div>
         </div>
 
+        <button
+          id="reportBtn"
+          type="button"
+          class="hidden w-full py-2 px-3 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-100 transition-colors"
+        >
+          Print or Save Report (PDF)
+        </button>
+
         <!-- Geometry Metrics -->
         <div class="grid grid-cols-2 gap-2">
           <div class="col-span-2 rounded-md bg-surface-850 border border-slate-800 p-2.5">
@@ -501,6 +509,20 @@
           <div id="assessmentBody" class="space-y-2">
             <!-- Populated dynamically for CNC, Additive, or Formative processes -->
           </div>
+        </div>
+
+        <!-- Rough Cost Estimate -->
+        <div id="costCard" class="hidden rounded-lg bg-surface-850 border border-slate-800 p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Rough Cost</h3>
+            <div id="costQuantityGroup" role="group" aria-label="Batch size" class="inline-flex rounded-md bg-surface-950 p-0.5 border border-slate-800 text-[10px] font-mono">
+              <button type="button" data-quantity="1" class="px-2 py-0.5 rounded">1</button>
+              <button type="button" data-quantity="100" class="px-2 py-0.5 rounded">100</button>
+              <button type="button" data-quantity="1000" class="px-2 py-0.5 rounded">1,000</button>
+            </div>
+          </div>
+          <div id="costBody" class="space-y-2 text-[11px]"></div>
+          <p class="text-[10px] text-slate-500 leading-snug">Estimate in US dollars from typical shop rates, for comparing options. Not a quote.</p>
         </div>
 
         <!-- Defect Inspector -->
@@ -589,6 +611,7 @@
                 <span id="verifiedPatchScorePill" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">—</span>
               </div>
               <p id="verifiedPatchSummary" class="text-[11px] text-emerald-100/90 leading-relaxed"></p>
+              <p id="verifiedPatchCost" class="hidden text-[11px] font-mono text-emerald-200"></p>
               <div class="flex items-center gap-2">
                 <button
                   id="previewPatchedBtn"
@@ -680,6 +703,7 @@
                 <th class="py-2.5 px-2.5 font-semibold">Category</th>
                 <th class="py-2.5 px-2.5 font-semibold text-right">Score</th>
                 <th class="py-2.5 px-2.5 font-semibold">Verdict</th>
+                <th id="shootoutCostHeader" class="py-2.5 px-2.5 font-semibold text-right">Est. Cost</th>
                 <th class="py-2.5 px-2.5 font-semibold">Orientation</th>
                 <th class="py-2.5 px-2.5 font-semibold">Key Finding</th>
                 <th class="py-2.5 px-2.5 font-semibold text-right">Action</th>
@@ -692,6 +716,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js?v=12"></script>
+  <script type="module" src="/app.js?v=13"></script>
 </body>
 </html>

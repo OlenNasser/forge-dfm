@@ -130,6 +130,8 @@ def _compact_report(report: GeometryReport) -> dict[str, Any]:
         }
     if report.extrusion_assessment is not None:
         payload["extrusion_assessment"] = report.extrusion_assessment.model_dump()
+    if report.cost_estimate is not None:
+        payload["rough_cost_estimate_usd"] = report.cost_estimate.model_dump()
     return payload
 
 
@@ -371,6 +373,8 @@ def run_ai_review_board(
                 patched_score=patched_report.manufacturability_score,
                 baseline_defects=len(baseline_report.defects),
                 patched_defects=len(patched_report.defects),
+                baseline_cost=baseline_report.cost_estimate,
+                patched_cost=patched_report.cost_estimate,
                 patch_ops=patch_ops,
                 cadquery_code=describe_patch_ops(patch_ops),
                 summary=patch_summary or default_summary,
@@ -394,6 +398,7 @@ def run_ai_review_board(
         "`BASELINE GEOMETRY REPORT`. NEVER claim a specific planar parting Z-height (especially "
         "NEVER say 'Z = 0.0 mm'). Challenge optimistic assumptions on tooling/slide cost, cycle time, "
         "secondary ops, and batch-size economics. "
+        "`rough_cost_estimate_usd` holds the only dollar figures you may cite, always as rough estimates. "
         "Respond with a SINGLE strict JSON object with these exact keys:\n"
         '  "executive_verdict": concise 2-sentence engineering takeaway string,\n'
         '  "cost_driver_warning": single biggest hidden shop-floor cost risk string,\n'

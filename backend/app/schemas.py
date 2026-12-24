@@ -125,6 +125,23 @@ class ExtrusionAssessment(BaseModel):
     secondary_ops_needed: bool
 
 
+class CostLine(BaseModel):
+    """One part of a cost estimate, in US dollars."""
+
+    label: str
+    per_part: float = 0.0
+    one_off: float = Field(default=0.0, description="Paid once and shared across the batch")
+    avoidable: bool = Field(default=False, description="Caused by a defect, so a redesign removes it")
+
+
+class CostEstimate(BaseModel):
+    """Rough cost for comparing options; not a quote."""
+
+    available: bool
+    reason: str = ""
+    lines: list[CostLine] = Field(default_factory=list)
+
+
 class GeometryReport(BaseModel):
     """Full DFM inspection report for a single CAD part and process."""
 
@@ -143,6 +160,7 @@ class GeometryReport(BaseModel):
     additive_assessment: Optional[AdditiveAssessment] = None
     formative_assessment: Optional[FormativeAssessment] = None
     extrusion_assessment: Optional[ExtrusionAssessment] = None
+    cost_estimate: Optional[CostEstimate] = None
     defects: list[DefectRegion] = Field(default_factory=list)
 
 
@@ -194,6 +212,7 @@ class ShootoutItem(BaseModel):
     defect_count: int = Field(ge=0)
     critical_count: int = Field(ge=0)
     key_finding: str
+    cost_estimate: Optional[CostEstimate] = None
 
 
 class ShootoutRequest(BaseModel):
@@ -267,6 +286,8 @@ class VerifiedPatch(BaseModel):
     patched_score: int
     baseline_defects: int
     patched_defects: int
+    baseline_cost: Optional[CostEstimate] = None
+    patched_cost: Optional[CostEstimate] = None
     patch_ops: list[PatchOp]
     cadquery_code: str = Field(description="Display-only summary of patch_ops; never executed")
     summary: str

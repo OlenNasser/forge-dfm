@@ -21,6 +21,7 @@ from backend.app.kernel.checks import (
     compute_die_profile,
     sample_faces,
 )
+from backend.app.kernel.cost import estimate_cost
 from backend.app.kernel.cnc_reach import check_tool_reach
 from backend.app.kernel.fillets import check_internal_corners, find_internal_fillets
 from backend.app.kernel.loader import load_cad_mesh
@@ -925,6 +926,7 @@ def analyze_trimesh(
         extrusion_assessment=extrusion_assessment,
         defects=defects,
     )
+    report.cost_estimate = estimate_cost(report)
 
     mesh_payload = (
         prepare_mesh_payload(work_mesh)
@@ -1003,6 +1005,7 @@ def run_process_shootout(
                 defect_count=len(rep.defects),
                 critical_count=critical_count,
                 key_finding=_build_key_finding(rep),
+                cost_estimate=rep.cost_estimate,
             )
         )
 
