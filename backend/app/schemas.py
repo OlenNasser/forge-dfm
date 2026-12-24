@@ -117,6 +117,7 @@ class ExtrusionAssessment(BaseModel):
     profile_consistency_pct: float = Field(ge=0, le=100)
     machined_away_pct: float = Field(ge=0, le=100)
     profile_type: Literal["Solid", "Semi-Hollow", "Hollow"]
+    closed_chambers: int = Field(default=0, ge=0, description="Voids fully enclosed by the profile")
     circumscribing_circle_mm: float = Field(ge=0)
     max_ccd_mm: float = Field(gt=0)
     wall_thickness_ratio: float = Field(ge=1.0)

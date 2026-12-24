@@ -62,3 +62,24 @@ def test_no_price_for_a_part_that_cannot_be_made(estimate):
 def test_every_process_has_cost_assumptions(estimate, profiles):
     part = cq.Workplane().rect(60, 40).extrude(5)
     assert all(estimate(part, process_id).available for process_id in profiles)
+
+
+def _die(estimate, width, height, webs=0, hollow=True):
+    part = cq.Workplane().rect(width, height).extrude(400)
+    if hollow:
+        part = part.cut(cq.Workplane().rect(width - 6, height - 6).extrude(400))
+        for i in range(webs):
+            x = -width / 2 + (i + 1) * width / (webs + 1)
+            part = part.union(cq.Workplane().center(x, 0).rect(3, height - 2).extrude(400))
+    lines = estimate(part, "aluminum_extrusion").lines
+    return next(line for line in lines if line.label.startswith("Extrusion die"))
+
+
+def test_extrusion_die_price_follows_chambers_and_size(estimate):
+    solid = _die(estimate, 60, 40, hollow=False)
+    one, two, three = (_die(estimate, 60, 40, webs) for webs in range(3))
+    large = _die(estimate, 160, 90, 1)
+    assert solid.one_off < one.one_off < two.one_off < three.one_off
+    assert "2 closed chambers" in two.label
+    assert large.one_off > 2 * two.one_off
+    assert 5500 < large.one_off < 8000

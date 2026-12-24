@@ -1359,6 +1359,10 @@ function renderProcessAssessment(report) {
             <span class="font-mono font-semibold ${ccdOver ? "text-red-400" : "text-slate-200"}">${Number(ext.circumscribing_circle_mm).toFixed(1)} mm / ${Number(ext.max_ccd_mm).toFixed(0)} mm</span>
           </div>
           <div class="flex items-center justify-between">
+            <span class="text-slate-400">Closed Chambers</span>
+            <span class="font-mono font-semibold text-slate-200">${Number(ext.closed_chambers)}</span>
+          </div>
+          <div class="flex items-center justify-between">
             <span class="text-slate-400">Wall Thickness Ratio</span>
             <span class="font-mono font-semibold text-slate-200">${Number(ext.wall_thickness_ratio).toFixed(2)}x</span>
           </div>

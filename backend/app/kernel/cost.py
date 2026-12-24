@@ -6,7 +6,7 @@ here so they can be changed. What the estimate is good for is the difference bet
 
 from __future__ import annotations
 
-from backend.app.schemas import CostEstimate, CostLine, GeometryReport
+from backend.app.schemas import CostEstimate, CostLine, ExtrusionAssessment, GeometryReport
 
 # --- Assumed rates --------------------------------------------------------------------------------
 
@@ -36,10 +36,24 @@ MOLD = {
     "die_casting": (9000.0, 45.0, 3000.0, 2.70, 4.5, 75.0, 45.0),
 }
 
-EXTRUSION_DIE = {"Solid": 700.0, "Semi-Hollow": 1100.0, "Hollow": 1900.0}
+# Die price: a fixed part plus tool steel, which grows with the square of the profile's circle. The
+# multipliers cover harder die types, and each closed chamber after the first needs its own mandrel.
+# Set to land near one real shop quote for a large two-chamber profile; other shapes are guesses.
+EXTRUSION_DIE_BASE = 600.0
+EXTRUSION_DIE_PER_MM2 = 0.04
+EXTRUSION_DIE_TYPE = {"Solid": 1.0, "Semi-Hollow": 1.5, "Hollow": 2.5}
+EXTRUSION_DIE_EXTRA_CHAMBER = 0.4
+EXTRUSION_DIE_MAX_EXTRA_CHAMBERS = 5
 EXTRUSION_KG = 7.0
 EXTRUSION_MINIMUM_RUN = 500.0
 MACHINING_AFTER_EXTRUSION_H = 80.0
+
+
+def _extrusion_die_cost(profile: ExtrusionAssessment) -> float:
+    size = EXTRUSION_DIE_BASE + EXTRUSION_DIE_PER_MM2 * profile.circumscribing_circle_mm**2
+    extra = min(max(0, profile.closed_chambers - 1), EXTRUSION_DIE_MAX_EXTRA_CHAMBERS)
+    kind = EXTRUSION_DIE_TYPE[profile.profile_type]
+    return size * kind * (1.0 + EXTRUSION_DIE_EXTRA_CHAMBER * extra)
 
 
 def _unavailable(reason: str) -> CostEstimate:
@@ -133,7 +147,12 @@ def estimate_cost(report: GeometryReport) -> CostEstimate:
             add("Thin walls: rejected parts", 0.10 * shot, avoidable=True)
     elif process == "aluminum_extrusion" and report.extrusion_assessment:
         profile = report.extrusion_assessment
-        add("Extrusion die", one_off=EXTRUSION_DIE.get(profile.profile_type, 1100.0))
+        chambers = profile.closed_chambers
+        kind = f"{chambers} closed chamber{'s' if chambers > 1 else ''}" if chambers else profile.profile_type.lower()
+        add(
+            f"Extrusion die ({kind}, {profile.circumscribing_circle_mm:.0f} mm circle)",
+            one_off=_extrusion_die_cost(profile),
+        )
         add("Minimum run charge", one_off=EXTRUSION_MINIMUM_RUN)
         add("Aluminum", volume * 2.7 / 1000 * EXTRUSION_KG)
         add("Cutting to length", 1.5)

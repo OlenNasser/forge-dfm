@@ -1995,6 +1995,7 @@ def check_extrusion(
     if profile is not None:
         outline = _extract_polygonal(profile.simplify(0.02)) or profile
         profile_type = _classify_die_profile(outline)
+        closed_chambers = sum(len(part.interiors) for part in _polygon_parts(outline))
         ccd_mm = float(shapely.minimum_bounding_radius(profile) * 2.0)
         wall_ratio = _die_wall_ratio(outline)
         tongue_ratio, tongue_depth, tongue_gap, channels = _die_tongues(
@@ -2003,6 +2004,7 @@ def check_extrusion(
         machined_indices = _machined_faces(mesh, profile)
     else:
         profile_type = "Solid"
+        closed_chambers = 0
         ccd_mm = float(math.hypot(float(mesh.extents[0]), float(mesh.extents[1])))
         wall_ratio = 1.0
         tongue_ratio, tongue_depth, tongue_gap, channels = 0.0, 0.0, 0.0, []
@@ -2112,6 +2114,7 @@ def check_extrusion(
         profile_consistency_pct=round(consistency_pct, 1),
         machined_away_pct=round(machined_pct, 1),
         profile_type=profile_type,  # type: ignore[arg-type]
+        closed_chambers=closed_chambers,
         circumscribing_circle_mm=round(ccd_mm, 2),
         max_ccd_mm=round(float(max_ccd_mm), 2),
         wall_thickness_ratio=wall_ratio,
