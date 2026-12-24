@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CadControls } from "/cad-controls.js?v=17";
 
 // ---------------------------------------------------------------------------
 // Application State
@@ -70,6 +70,11 @@ const el = {
   gridBtn: document.getElementById("gridBtn"),
   partingLineBtn: document.getElementById("partingLineBtn"),
   partingLineLegend: document.getElementById("partingLineLegend"),
+  themeBtn: document.getElementById("themeBtn"),
+  themeIconSun: document.getElementById("themeIconSun"),
+  themeIconMoon: document.getElementById("themeIconMoon"),
+  viewLegend: document.getElementById("viewLegend"),
+  controlsHint: document.getElementById("controlsHint"),
   resetViewBtn: document.getElementById("resetViewBtn"),
   emptyViewportOverlay: document.getElementById("emptyViewportOverlay"),
   errorBanner: document.getElementById("errorBanner"),
@@ -144,6 +149,7 @@ const COLOR_DIMMED = new THREE.Color("#64748b");
 let scene, camera, renderer, controls;
 let gridHelper = null;
 let axesHelper = null;
+let cornerTriad = null; // { scene, camera }, light theme only
 let viewerReady = false;
 let headlampLight = null;
 let currentMeshGroup = null;
@@ -155,9 +161,196 @@ let defaultCameraPos = new THREE.Vector3(140, -140, 110);
 let defaultTarget = new THREE.Vector3(0, 0, 20);
 let cameraAnim = null;
 
+const isLightTheme = () => document.documentElement.classList.contains("light");
+
+const CREASE_STYLES = {
+  light: { color: 0x16191c, opacity: 0.8 },
+  dark: { color: 0x1e293b, opacity: 0.28 },
+};
+const creaseStyle = () => CREASE_STYLES[isLightTheme() ? "light" : "dark"];
+
+function makeBackground() {
+  if (!isLightTheme()) return new THREE.Color("#080c14");
+  const canvas = document.createElement("canvas");
+  canvas.width = 2;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  const fade = ctx.createLinearGradient(0, 0, 0, 256);
+  fade.addColorStop(0, "#b9c8d8");
+  fade.addColorStop(0.55, "#e6ecf2");
+  fade.addColorStop(1, "#ffffff");
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 2, 256);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** Build plate grid in the XY plane (Z = 0), dimmed slightly and auto-hidden from underneath. */
+function makeGrid() {
+  const [center, lines] = isLightTheme() ? [0x7f8c99, 0xa9b4bf] : [0x334155, 0x1e293b];
+  const grid = new THREE.GridHelper(300, 30, center, lines);
+  grid.rotation.x = Math.PI / 2;
+  grid.position.z = -0.05;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.42;
+  return grid;
+}
+
+/** X, Y and Z arrows for the corner of the view; they turn with the part. */
+function makeCornerTriad() {
+  const triad = new THREE.Scene();
+  const axes = [
+    ["X", 0xd32020, [1, 0, 0]],
+    ["Y", 0x1d9a35, [0, 1, 0]],
+    ["Z", 0x1f4fd0, [0, 0, 1]],
+  ];
+  for (const [name, color, direction] of axes) {
+    const along = new THREE.Vector3(...direction);
+    const material = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.75, 10), material);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 14), material);
+    shaft.position.copy(along).multiplyScalar(0.375);
+    head.position.copy(along).multiplyScalar(0.86);
+    for (const part of [shaft, head]) part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    ctx.font = "bold 46px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = `#${color.toString(16).padStart(6, "0")}`;
+    ctx.fillText(name, 32, 34);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, toneMapped: false }));
+    label.scale.setScalar(0.42);
+    label.position.copy(along).multiplyScalar(1.22);
+    triad.add(shaft, head, label);
+  }
+  return { scene: triad, camera: new THREE.OrthographicCamera(-1.5, 1.5, 1.5, -1.5, 0.1, 10) };
+}
+
+function drawCornerTriad() {
+  cornerTriad ??= makeCornerTriad();
+  cornerTriad.camera.quaternion.copy(camera.quaternion);
+  cornerTriad.camera.position.set(0, 0, 5).applyQuaternion(camera.quaternion);
+  // Above the colour legend in the lower left, which wraps onto two rows in a narrow window
+  const box = [8, el.viewLegend.offsetHeight + 16, 92, 92];
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  renderer.setScissor(...box);
+  renderer.setViewport(...box);
+  renderer.clearDepth();
+  renderer.render(cornerTriad.scene, cornerTriad.camera);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, el.threeContainer.clientWidth, el.threeContainer.clientHeight);
+  renderer.autoClear = true;
+}
+
+function syncThemeButton() {
+  const light = isLightTheme();
+  el.themeIconSun.classList.toggle("hidden", light);
+  el.themeIconMoon.classList.toggle("hidden", !light);
+  el.themeBtn.title = light ? "Switch to dark mode" : "Switch to light mode";
+  el.themeBtn.setAttribute("aria-label", el.themeBtn.title);
+}
+
+function toggleTheme() {
+  const light = !isLightTheme();
+  const root = document.documentElement;
+  // Switch at once rather than fading every button
+  root.classList.add("switching-theme");
+  root.classList.toggle("light", light);
+  root.classList.toggle("dark", !light);
+  void root.offsetHeight;
+  root.classList.remove("switching-theme");
+  try {
+    localStorage.setItem("forgedfm-theme", light ? "light" : "dark");
+  } catch {
+    // Storage can be blocked: the choice then lasts until the page is closed
+  }
+  syncThemeButton();
+  if (!viewerReady) return;
+
+  scene.background.dispose?.();
+  scene.background = makeBackground();
+  const oldGrid = gridHelper;
+  gridHelper = makeGrid();
+  gridHelper.scale.copy(oldGrid.scale);
+  gridHelper.position.copy(oldGrid.position);
+  scene.remove(oldGrid);
+  oldGrid.dispose();
+  scene.add(gridHelper);
+  axesHelper.visible = !light;
+  if (currentCreaseLines) {
+    currentCreaseLines.material.color.set(creaseStyle().color);
+    currentCreaseLines.material.opacity = creaseStyle().opacity;
+  }
+}
+
+/** The point on the part under the pointer, if any. */
+function pickPoint(clientX, clientY) {
+  if (!currentMeshObject) return null;
+  const box = renderer.domElement.getBoundingClientRect();
+  const pointer = new THREE.Vector2(
+    ((clientX - box.left) / box.width) * 2 - 1,
+    1 - ((clientY - box.top) / box.height) * 2
+  );
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(pointer, camera);
+  return ray.intersectObject(currentMeshObject)[0]?.point || null;
+}
+
+/** Fit the whole part from the current viewing direction. */
+function zoomToFit() {
+  if (!currentMeshObject) return;
+  fitSceneToMesh(currentMeshObject.geometry);
+  const distance = defaultCameraPos.distanceTo(defaultTarget);
+  const back = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+  animateCameraTo(defaultTarget, defaultTarget.clone().addScaledVector(back, distance), 300);
+}
+
+let controlsHintTimer = 0;
+function showControlsHint() {
+  el.controlsHint.classList.remove("hidden");
+  clearTimeout(controlsHintTimer);
+  controlsHintTimer = setTimeout(() => el.controlsHint.classList.add("hidden"), 5000);
+}
+
+/** View shortcuts from SolidWorks: arrows, Shift or Ctrl + arrows, F, Z and Shift + Z. */
+function handleViewKey(e) {
+  if (!viewerReady || e.altKey || e.metaKey) return;
+  if (e.target.closest?.("input, select, textarea")) return;
+  if (!el.shootoutModal.classList.contains("hidden")) return;
+
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const direction = arrows[e.key];
+  const key = e.key.toLowerCase();
+  if (direction) {
+    cameraAnim = null;
+    const [x, y] = direction;
+    if (e.ctrlKey) {
+      controls.pan(x * 40, y * 40);
+    } else {
+      const step = THREE.MathUtils.degToRad(e.shiftKey ? 90 : 15);
+      controls.rotate(x * step, y * step);
+    }
+  } else if (key === "f" && !e.ctrlKey) {
+    zoomToFit();
+  } else if (key === "z" && !e.ctrlKey) {
+    cameraAnim = null;
+    controls.zoom(e.shiftKey ? 1 / 1.25 : 1.25);
+  } else {
+    return;
+  }
+  e.preventDefault();
+}
+
 function initThree() {
   scene = new THREE.Scene();
-  scene.background = new THREE.Color("#080c14");
+  scene.background = makeBackground();
 
   const width = el.threeContainer.clientWidth || 800;
   const height = el.threeContainer.clientHeight || 600;
@@ -173,16 +366,18 @@ function initThree() {
   renderer.toneMappingExposure = 1.05;
   el.threeContainer.appendChild(renderer.domElement);
 
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.target.copy(defaultTarget);
-  controls.update();
-
-  // Cancel any smooth camera flight if the user manually orbits
-  controls.addEventListener("start", () => {
-    cameraAnim = null;
+  camera.lookAt(defaultTarget);
+  controls = new CadControls(camera, renderer.domElement, {
+    // Cancel any smooth camera flight if the user takes over
+    onStart: () => {
+      cameraAnim = null;
+      el.controlsHint.classList.add("hidden");
+    },
+    onFit: zoomToFit,
+    onLeftDrag: showControlsHint,
+    pick: pickPoint,
   });
+  controls.target.copy(defaultTarget);
 
   // Studio Dual-Hemisphere + Opposing Key/Fill + Camera Headlamp Lighting
   const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x94a3b8, 1.35);
@@ -204,20 +399,13 @@ function initThree() {
   headlampLight.position.copy(camera.position);
   scene.add(headlampLight);
 
-  // Build plate grid in XY plane (Z = 0), dimmed slightly and auto-hidden from underneath
-  gridHelper = new THREE.GridHelper(300, 30, 0x334155, 0x1e293b);
-  gridHelper.rotation.x = Math.PI / 2;
-  gridHelper.position.z = -0.05;
-  const gridMats = Array.isArray(gridHelper.material) ? gridHelper.material : [gridHelper.material];
-  for (const m of gridMats) {
-    m.transparent = true;
-    m.opacity = 0.42;
-  }
+  gridHelper = makeGrid();
   scene.add(gridHelper);
 
   // Subtle XYZ axes triad, moved beside the part once one is loaded
   axesHelper = new THREE.AxesHelper(28);
   axesHelper.position.z = 0.05;
+  axesHelper.visible = !isLightTheme();
   scene.add(axesHelper);
 
   // Focus marker sphere for selected defect centroid
@@ -258,15 +446,14 @@ function animate() {
     const ease = 1 - Math.pow(1 - t, 3); // cubic ease-out
 
     controls.target.lerpVectors(cameraAnim.startTarget, cameraAnim.endTarget, ease);
-    if (cameraAnim.endPos) {
-      camera.position.lerpVectors(cameraAnim.startPos, cameraAnim.endPos, ease);
-    }
+    // Turning and moving separately keeps the view steady even when it starts upside down
+    camera.quaternion.slerpQuaternions(cameraAnim.startTurn, cameraAnim.endTurn, ease);
+    const distance = THREE.MathUtils.lerp(cameraAnim.startDistance, cameraAnim.endDistance, ease);
+    camera.position.set(0, 0, distance).applyQuaternion(camera.quaternion).add(controls.target);
     if (t >= 1) {
       cameraAnim = null;
     }
   }
-
-  controls.update();
 
   if (headlampLight) {
     headlampLight.position.copy(camera.position);
@@ -276,16 +463,26 @@ function animate() {
   }
 
   renderer.render(scene, camera);
+  if (isLightTheme()) drawCornerTriad();
 }
 
-function animateCameraTo(targetVec, desiredPos = null, duration = 450) {
+/** Fly to a view. `upright` also turns Z up again; otherwise the current rotation is kept. */
+function animateCameraTo(targetVec, desiredPos, duration = 450, upright = false) {
+  const endTurn = camera.quaternion.clone();
+  if (upright) {
+    const look = new THREE.Matrix4().lookAt(desiredPos, targetVec, new THREE.Vector3(0, 0, 1));
+    endTurn.setFromRotationMatrix(look);
+  }
+  controls.pivot = null;
   cameraAnim = {
     startTime: performance.now(),
     duration,
     startTarget: controls.target.clone(),
     endTarget: targetVec.clone(),
-    startPos: camera.position.clone(),
-    endPos: desiredPos ? desiredPos.clone() : null,
+    startTurn: camera.quaternion.clone(),
+    endTurn,
+    startDistance: camera.position.distanceTo(controls.target),
+    endDistance: desiredPos.distanceTo(targetVec),
   };
 }
 
@@ -514,9 +711,8 @@ function renderAnalyzedMesh(meshData, defects = []) {
   if (faceCount <= 35000) {
     const edgesGeo = new THREE.EdgesGeometry(geometry, 32);
     const edgesMat = new THREE.LineBasicMaterial({
-      color: 0x1e293b,
+      ...creaseStyle(),
       transparent: true,
-      opacity: 0.28,
     });
     currentCreaseLines = new THREE.LineSegments(edgesGeo, edgesMat);
     currentMeshGroup.add(currentCreaseLines);
@@ -534,7 +730,7 @@ function renderAnalyzedMesh(meshData, defects = []) {
     previousSphere &&
     previousSphere.center.distanceTo(sphere.center) < tolerance &&
     Math.abs(previousSphere.radius - sphere.radius) < tolerance;
-  if (!unchanged) animateCameraTo(defaultTarget, defaultCameraPos, 500);
+  if (!unchanged) animateCameraTo(defaultTarget, defaultCameraPos, 500, true);
 }
 
 /** Size the grid, axes, marker and default camera to the part, whether 2 mm or 5 m across. */
@@ -1811,13 +2007,17 @@ function bindEvents() {
     syncPullArrowLegend();
   });
 
+  el.themeBtn.addEventListener("click", toggleTheme);
+  syncThemeButton();
+  window.addEventListener("keydown", handleViewKey);
+
   // Reset camera view & restore all defect colors
   el.resetViewBtn.addEventListener("click", () => {
     clearDefectSelection();
     if (!viewerReady) return;
     // The window may have been resized since the part was opened
     if (currentMeshObject) fitSceneToMesh(currentMeshObject.geometry);
-    animateCameraTo(defaultTarget, defaultCameraPos, 450);
+    animateCameraTo(defaultTarget, defaultCameraPos, 450, true);
   });
 
   // Dismiss error toast
