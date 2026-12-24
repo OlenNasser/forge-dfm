@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory = $true)][string]$App,          # Website name, must be unique: <App>.azurewebsites.net
     [string]$Group = "forgedfm",
     [string]$Location = "canadacentral",
-    [string]$Sku = "B2",
+    [string]$Sku = "B1",
     [string]$Repo = "OlenNasser/forge-dfm"
 )
 $ErrorActionPreference = "Stop"

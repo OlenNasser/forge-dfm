@@ -13,8 +13,9 @@ switches the website over only if they pass. Docker is not needed on your comput
    is in this public repository.
 3. **Open Azure Cloud Shell** at https://shell.azure.com and sign in. It is a terminal in the browser with
    the Azure tools ready, so nothing is installed on your computer.
-4. **Create the website** from there. Pick your own unique name. `B2` has 3.5 GB of memory, which the CAD
-   library needs. It is billed by the hour while it exists, so check the current price first.
+4. **Create the website** from there. Pick your own unique name. The plan is `B1` (1 core, 1.75 GB), billed by
+   the hour while it exists, even if the site is stopped. If the site is slow or restarts under load, move to
+   `B2` (2 cores, 3.5 GB): `az appservice plan update -g forgedfm -n forgedfm-yourname-plan --sku B2`.
 
    ```bash
    git clone https://github.com/OlenNasser/forge-dfm.git

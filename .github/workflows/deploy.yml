@@ -43,9 +43,17 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Run the tests inside the image
-        run: >
-          docker run --rm -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1
-          ${{ steps.name.outputs.image }} python -m pytest -q -p no:cacheprovider backend/tests
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 \
+            ${{ steps.name.outputs.image }} python -m pytest -q --tb=short -p no:cacheprovider backend/tests \
+            > tests.log 2>&1 && status=0 || status=$?
+          cat tests.log
+          # Repeat the failures on the run's summary page, which can be read without signing in
+          if [ $status -ne 0 ]; then
+            grep -E '^(FAILED|ERROR|E  )' tests.log | head -c 3500 | awk '{printf "%s%%0A", $0} END {print ""}' \
+              | sed 's/^/::error title=Failed tests::/'
+          fi
+          exit $status
 
       - name: Start the website and analyze a sample part
         run: |
