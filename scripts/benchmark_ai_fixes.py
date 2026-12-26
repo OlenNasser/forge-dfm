@@ -4,6 +4,10 @@ Uses the real model, so it costs money: spending stops at --max-cad for the run,
 daily and monthly caps still apply.
 
     .venv/Scripts/python.exe scripts/benchmark_ai_fixes.py --max-cad 1
+
+The local model is free. Give each version a label to compare them, such as before and after training:
+
+    .venv/bin/python scripts/benchmark_ai_fixes.py --local before --runs 3
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import multiprocessing
 import os
 import sys
 import tempfile
+import urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -98,8 +103,29 @@ SETTINGS: dict[str, dict[str, float]] = {
 }
 
 
+def local_model_digest(model: str) -> str:
+    """Ollama's fingerprint of the weights, which shows that two results came from different models."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=5) as resp:
+            models = json.load(resp)["models"]
+    except OSError:
+        return ""
+    return next((m["digest"] for m in models if m["name"].removesuffix(":latest") == model), "")
+
+
+def make_step(name: str) -> bytes:
+    """Build one of the test parts as a STEP file."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "part.step"
+        part = PARTS[name][1]()
+        if part.solids().size() != 1 or not part.val().isValid():
+            raise ValueError(f"{name} is not one valid solid")
+        cq.exporters.export(part, str(path))
+        return path.read_bytes()
+
+
 def run_part(name: str) -> dict[str, Any]:
-    process_id, build = PARTS[name]
+    process_id = PARTS[name][0]
     profiles = json.loads((ROOT / "backend/app/data/process_profiles.json").read_text(encoding="utf-8"))
     profile = next(p for p in profiles["profiles"] if p["id"] == process_id)
     settings = SETTINGS.get(name, {})
@@ -107,13 +133,7 @@ def run_part(name: str) -> dict[str, Any]:
     overrides = CustomOverrides(build_axis="Z", **settings)
     row: dict[str, Any] = {"part": name, "process": process_id, "settings": settings}
     with contextlib.redirect_stdout(io.StringIO()):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "part.step"
-            part = build()
-            if part.solids().size() != 1 or not part.val().isValid():
-                raise ValueError(f"{name} is not one valid solid")
-            cq.exporters.export(part, str(path))
-            step_bytes = path.read_bytes()
+        step_bytes = make_step(name)
         mesh = load_cad_mesh(step_bytes, "part.step")
         baseline = analyze_trimesh(mesh, "part.step", profile, overrides, include_mesh=False).report
         row["targets"] = _fixable_defects(process_id, baseline)
@@ -121,8 +141,11 @@ def run_part(name: str) -> dict[str, Any]:
         if os.environ.get("BENCHMARK_DRY_RUN") or not row["targets"]:
             return row
         try:
+            local = bool(os.environ.get("BENCHMARK_LOCAL"))
             loop = run_redesign_engineer(
-                mesh, "part.step", profile, overrides, baseline, step_bytes, max_attempts=MAX_TRIES
+                mesh, "part.step", profile, overrides, baseline, step_bytes,
+                mode="local" if local else "cloud",
+                max_attempts=1 if local else MAX_TRIES,  # one try, like the website
             ).loop
         except LLMClientError as exc:
             return {**row, "error": str(exc)}
@@ -208,6 +231,8 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="only check the parts; no model, no cost")
     parser.add_argument("--rewrite", action="store_true", help="rebuild the report from saved results")
     parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--local", metavar="LABEL", help="test the local model; saves docs/benchmark_local_LABEL.json")
+    parser.add_argument("--runs", type=int, default=1, help="with --local, how often to repeat every part")
     args = parser.parse_args()
 
     if args.rewrite:
@@ -221,6 +246,9 @@ def main() -> None:
         os.environ["BENCHMARK_DRY_RUN"] = "1"
 
     names = args.only or list(PARTS)
+    if args.local:
+        os.environ["BENCHMARK_LOCAL"] = "1"
+        names = names * args.runs
     rows = []
     lock = multiprocessing.Lock()
     with ProcessPoolExecutor(args.workers, initializer=_share_lock, initargs=(lock,)) as pool:
@@ -228,6 +256,18 @@ def main() -> None:
             rows.append(row)
             tries = [f"{a['fix']}: {a['status']} ({a['reason']})" for a in row.get("attempts", [])]
             print(row["part"], row["targets"], row["score"], row.get("error") or tries, flush=True)
+
+    if args.local:
+        model = get_model_name("local")
+        failed = sum("error" in r for r in rows)
+        totals = {**summarize(rows), "model_errors": failed, "answers_asked": sum(bool(r["targets"]) for r in rows)}
+        print(totals)
+        if not args.only and not args.dry_run:
+            data = {"date": date.today().isoformat(), "label": args.local, "model": model,
+                    "model_digest": local_model_digest(model), "runs": args.runs, "totals": totals, "parts": rows}
+            path = ROOT / "docs" / f"benchmark_local_{args.local}.json"
+            path.write_text(json.dumps(data, indent=1), encoding="utf-8", newline="\n")
+        return
 
     cost = budget.spent_cad()[0] - spent_before
     print(f"Cost: CA${cost:.3f}")

@@ -14,6 +14,9 @@ load_dotenv()
 # Bounds the cost of one call: thinking counts as output, so this leaves room for both
 MAX_OUTPUT_TOKENS = 12_000
 GEMINI_TIMEOUT_MS = 90_000
+# Enough for one agent's answer; stops a small local model that keeps repeating itself
+LOCAL_MAX_OUTPUT_TOKENS = 4_096
+LOCAL_TIMEOUT_S = 120.0
 
 
 class LLMClientError(RuntimeError):
@@ -107,6 +110,10 @@ def local_model_available() -> bool:
     return True
 
 
+def local_prompt(system_prompt: str, user_prompt: str) -> str:
+    return f"{system_prompt}\n\n{user_prompt}"
+
+
 def _generate_local_json(system_prompt: str, user_prompt: str) -> dict[str, Any]:
     base_url = _local_base_url()
     model_name = get_model_name("local")
@@ -117,16 +124,19 @@ def _generate_local_json(system_prompt: str, user_prompt: str) -> dict[str, Any]
             "openai package is not installed for local mode. Run: pip install openai"
         ) from exc
 
-    client = OpenAI(base_url=base_url, api_key="local-airgapped", timeout=60.0)
+    client = OpenAI(base_url=base_url, api_key="local-airgapped", timeout=LOCAL_TIMEOUT_S, max_retries=0)
     try:
         resp = client.chat.completions.create(
             model=model_name,
             messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
+                # One message, because the model is trained on prompts laid out this way
+                {"role": "user", "content": local_prompt(system_prompt, user_prompt)},
             ],
             response_format={"type": "json_object"},
             temperature=0.2,
+            max_tokens=LOCAL_MAX_OUTPUT_TOKENS,
+            # Thinking takes minutes per agent on a home graphics card, so it is off by default
+            reasoning_effort=os.getenv("LOCAL_LLM_REASONING", "").strip() or "none",
         )
     except (APIConnectionError, APITimeoutError, ConnectionError, OSError) as exc:
         raise LLMClientError(

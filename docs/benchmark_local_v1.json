@@ -1,0 +1,1093 @@
+{
+ "date": "2026-12-24",
+ "label": "v1",
+ "model": "forge-dfm-v1",
+ "model_digest": "419769d6a61f429ca3e71b81a605c6fefaa1e49c65d321c377245adc6203dceb",
+ "runs": 2,
+ "totals": {
+  "parts": 48,
+  "improved_first_try": 45,
+  "improved_with_retries": 45,
+  "cleared_first_try": 39,
+  "cleared_with_retries": 39,
+  "retried": 0,
+  "model_errors": 0,
+  "answers_asked": 48
+ },
+ "parts": [
+  {
+   "part": "wide pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 91,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 91 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "square pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 8
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 92,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R4 mm",
+     "status": "verified",
+     "reason": "Score 92 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "through window",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 89,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 89 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "two equal pockets",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 90,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 90 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "wide and narrow pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 8
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 85,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R4 mm",
+     "status": "verified",
+     "reason": "Score 85 to 89, issues 2 to 2.",
+     "score": 89,
+     "defects": 2,
+     "remaining": [
+      "sharp_internal_corner"
+     ]
+    }
+   ],
+   "best_score": 89
+  },
+  {
+   "part": "stepped pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 10
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 91,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R5 mm",
+     "status": "verified",
+     "reason": "Score 91 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "L-shaped pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 92,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 92 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "cross pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 10
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 93,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R5 mm",
+     "status": "verified",
+     "reason": "Score 93 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "8 mm slot",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 6
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 93,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R3 mm",
+     "status": "verified",
+     "reason": "Score 93 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "6 mm slot",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 93,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 93 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "pocket with island",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 8
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 91,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R4 mm",
+     "status": "verified",
+     "reason": "Score 91 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "triangular pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 92,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 92 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "solid box",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "open tray",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 3.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "deep tray",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 2
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 2.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "round cup",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "tray with boss",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 82,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 3.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 82 to 94, issues 2 to 1.",
+     "score": 94,
+     "defects": 1,
+     "remaining": []
+    }
+   ],
+   "best_score": 94
+  },
+  {
+   "part": "tray with ribs",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "rejected",
+     "reason": "No improvement: score 88 to 88, issues 1 to 1.",
+     "score": 88,
+     "defects": 1,
+     "remaining": [
+      "draft_angle"
+     ]
+    }
+   ],
+   "best_score": null
+  },
+  {
+   "part": "plate with holes",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 76,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 76 to 88, issues 2 to 1.",
+     "score": 88,
+     "defects": 1,
+     "remaining": []
+    }
+   ],
+   "best_score": 88
+  },
+  {
+   "part": "L bracket",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 3.5\u00b0 draft",
+     "status": "failed",
+     "reason": "Bounding-box Y mismatch: 30.00 -> 34.28 mm (tol 2.00 mm).",
+     "score": null,
+     "defects": null,
+     "remaining": []
+    }
+   ],
+   "best_score": null
+  },
+  {
+   "part": "hexagonal cap",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "rounded tray",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 2
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 2.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "cast housing",
+   "process": "die_casting",
+   "settings": {},
+   "targets": [
+    "draft_angle",
+    "sharp_internal_corner"
+   ],
+   "score": 76,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm and Add 2.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 76 to 88, issues 2 to 1.",
+     "score": 88,
+     "defects": 1,
+     "remaining": [
+      "sharp_internal_corner"
+     ]
+    }
+   ],
+   "best_score": 88
+  },
+  {
+   "part": "cast stepped hub",
+   "process": "die_casting",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle",
+    "sharp_internal_corner"
+   ],
+   "score": 77,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm and Add 3.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 77 to 91, issues 2 to 1.",
+     "score": 91,
+     "defects": 1,
+     "remaining": [
+      "sharp_internal_corner"
+     ]
+    }
+   ],
+   "best_score": 91
+  },
+  {
+   "part": "wide pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 91,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 91 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "square pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 8
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 92,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R4 mm",
+     "status": "verified",
+     "reason": "Score 92 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "through window",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 89,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 89 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "two equal pockets",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 90,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 90 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "wide and narrow pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 8
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 85,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R4 mm",
+     "status": "verified",
+     "reason": "Score 85 to 89, issues 2 to 2.",
+     "score": 89,
+     "defects": 2,
+     "remaining": [
+      "sharp_internal_corner"
+     ]
+    }
+   ],
+   "best_score": 89
+  },
+  {
+   "part": "stepped pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 10
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 91,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R5 mm",
+     "status": "verified",
+     "reason": "Score 91 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "L-shaped pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 92,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 92 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "cross pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 10
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 93,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R5 mm",
+     "status": "verified",
+     "reason": "Score 93 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "8 mm slot",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 6
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 93,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R3 mm",
+     "status": "verified",
+     "reason": "Score 93 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "6 mm slot",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 93,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 93 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "pocket with island",
+   "process": "cnc_metal_3axis",
+   "settings": {
+    "tool_diameter_mm": 8
+   },
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 91,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R4 mm",
+     "status": "verified",
+     "reason": "Score 91 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "triangular pocket",
+   "process": "cnc_metal_3axis",
+   "settings": {},
+   "targets": [
+    "sharp_internal_corner"
+   ],
+   "score": 92,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm",
+     "status": "verified",
+     "reason": "Score 92 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "solid box",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "open tray",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 3.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "deep tray",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 2
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 2.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "round cup",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "tray with boss",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 82,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 3.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 82 to 94, issues 2 to 1.",
+     "score": 94,
+     "defects": 1,
+     "remaining": []
+    }
+   ],
+   "best_score": 94
+  },
+  {
+   "part": "tray with ribs",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R3.2 mm and Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "plate with holes",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 76,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 76 to 88, issues 2 to 1.",
+     "score": 88,
+     "defects": 1,
+     "remaining": []
+    }
+   ],
+   "best_score": 88
+  },
+  {
+   "part": "L bracket",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 3.5\u00b0 draft",
+     "status": "failed",
+     "reason": "Bounding-box Y mismatch: 30.00 -> 34.28 mm (tol 2.00 mm).",
+     "score": null,
+     "defects": null,
+     "remaining": []
+    }
+   ],
+   "best_score": null
+  },
+  {
+   "part": "hexagonal cap",
+   "process": "injection_molding",
+   "settings": {},
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 1.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "rounded tray",
+   "process": "injection_molding",
+   "settings": {
+    "min_draft_deg": 2
+   },
+   "targets": [
+    "draft_angle"
+   ],
+   "score": 88,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Add 2.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 88 to 100, issues 1 to 0.",
+     "score": 100,
+     "defects": 0,
+     "remaining": []
+    }
+   ],
+   "best_score": 100
+  },
+  {
+   "part": "cast housing",
+   "process": "die_casting",
+   "settings": {},
+   "targets": [
+    "draft_angle",
+    "sharp_internal_corner"
+   ],
+   "score": 76,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm and Add 2.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 76 to 88, issues 2 to 1.",
+     "score": 88,
+     "defects": 1,
+     "remaining": [
+      "sharp_internal_corner"
+     ]
+    }
+   ],
+   "best_score": 88
+  },
+  {
+   "part": "cast stepped hub",
+   "process": "die_casting",
+   "settings": {
+    "min_draft_deg": 3
+   },
+   "targets": [
+    "draft_angle",
+    "sharp_internal_corner"
+   ],
+   "score": 77,
+   "attempts": [
+    {
+     "number": 1,
+     "fix": "Round sharp corners to R1.5 mm and Add 3.5\u00b0 draft",
+     "status": "verified",
+     "reason": "Score 77 to 91, issues 2 to 1.",
+     "score": 91,
+     "defects": 1,
+     "remaining": [
+      "sharp_internal_corner"
+     ]
+    }
+   ],
+   "best_score": 91
+  }
+ ]
+}

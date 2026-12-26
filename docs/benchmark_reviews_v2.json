@@ -1,0 +1,2036 @@
+{
+ "date": "2026-12-24",
+ "label": "v2",
+ "model": "forge-dfm-v2",
+ "model_digest": "c5cd3985cded8afb595d0fcb2e6200157f30ed07372ca159e40ad1e116ed732e",
+ "parts": [
+  {
+   "part": "wide pocket",
+   "process": "cnc_metal_3axis",
+   "seconds": 32.4,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 4.28,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 15.36,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maintain 100% face accessibility without flips, securing the stock in a standard vise.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides full access to all features with zero flips required.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding for high-volume batches to evaluate if mold tooling costs offset the $20.0 per-part sharp corner surcharge."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "4 sharp internal vertical corners at centroid [0.0, 0.0, 19.0]",
+      "parameters": "R1.5 mm",
+      "rationale": "The measured 0.0 mm radius violates the 1.5 mm threshold required for standard endmill clearance, and applying this fillet eliminates the need for EDM or small tools while avoiding the $20.0 per-part avoidable surcharge."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal corner edges totaling 48.0 mm length",
+      "parameters": "R1.5 mm",
+      "rationale": "Applying a uniform radius across all 8 affected faces ensures consistent toolpath generation and prevents the need for complex dogbone geometry or multiple setups."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but incurs an avoidable $20.0 per-part cost due to four sharp internal vertical corners measuring 0.0 mm against a 1.5 mm threshold. Applying R1.5 mm fillets eliminates the need for small tools or EDM, reducing cycle time and preventing tool breakage during production.",
+    "cost_driver_warning": "The $20.0 per-part surcharge for sharp corners is the largest recurring expense, compounding significantly over batch sizes compared to the one-off $120.0 programming cost. Ignoring the 0.0 mm radius will force operators to use fragile small tools or secondary EDM operations that increase cycle time and risk tool wear.",
+    "tradeoff_comparison": "Applying R1.5 mm fillets in the current 3-axis process removes the avoidable $20.0 per-part surcharge, whereas Agent 1's injection molding alternative introduces high upfront tooling costs without guaranteeing a lower total cost for low-volume batches.",
+    "priority_checklist": [
+     "Apply R1.5 mm fillets to the four sharp internal vertical corners at centroid [0.0, 0.0, 19.0] to meet the 1.5 mm threshold and eliminate the $20.0 per-part avoidable surcharge.",
+     "Verify that the updated geometry maintains 100% face accessibility in the +Z orientation without requiring additional setups or flips.",
+     "Release drawings for manufacturing only after confirming the filleted corners allow standard endmill clearance and remove the need for EDM or small tools."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "square pocket",
+   "process": "cnc_metal_3axis",
+   "seconds": 30.9,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 1.98,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 8.07,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize accessibility, securing the stock with a standard vise or fixture.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% face accessibility without requiring part flips. To resolve the four sharp internal vertical corners measuring 0.0 mm against the 4.0 mm threshold, redesign the CAD to include R4.0 mm fillets or dogbones for endmill clearance.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding feasibility if batch size increases significantly to amortize tooling costs and eliminate the $20.0 per-part sharp corner surcharge."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "4 sharp internal vertical corners (0.0 mm radius)",
+      "parameters": "R4.0 mm",
+      "rationale": "The measured 0.0 mm radius violates the 4.0 mm threshold required for standard endmill clearance, and applying this fillet eliminates the avoidable $20.0 per-part surcharge for small tools or EDM."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal vertical corner edges along the 40.0 mm total edge length",
+      "parameters": "R4.0 mm",
+      "rationale": "Applying a uniform radius across all four corners ensures consistent toolpath generation and prevents the need for complex dogbone geometry during machining."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but requires R4.0 mm fillets on four internal vertical corners to meet endmill clearance limits and avoid EDM or small-tool surcharges. Applying these fixes eliminates the $20.0 per-part penalty while maintaining the efficient single-setup 3-axis process.",
+    "cost_driver_warning": "The avoidable $20.0 per-part charge for sharp corners represents a significant recurring expense that scales directly with batch size, far exceeding the one-time $120.0 programming cost if left unaddressed.",
+    "tradeoff_comparison": "Applying R4.0 mm fillets in the current 3-axis process eliminates the $20.0 per-part surcharge without requiring tooling investment or process changes, whereas switching to injection molding would introduce new tooling costs and cycle time risks.",
+    "priority_checklist": [
+     "Apply R4.0 mm fillets to all four sharp internal vertical corners to meet the 4.0 mm threshold and enable standard endmill clearance.",
+     "Verify that the updated geometry maintains 100% face accessibility in the +Z orientation without requiring additional setups.",
+     "Release drawings for manufacturing only after confirming the $20.0 per-part avoidable cost is removed from the rough estimate."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "through window",
+   "process": "cnc_metal_3axis",
+   "seconds": 25.4,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 1.86,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 8.48,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize face accessibility and eliminate flips, securing the stock with standard vises or fixtures.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% face accessibility without requiring additional setups or complex re-orientations.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding for high-volume batches to compare tooling costs against CNC programming and setup fees."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "4 sharp internal vertical corners at centroid [0.0, 0.0, 6.0]",
+      "parameters": "R1.5 mm",
+      "rationale": "The measured 0.0 mm radius violates the 1.5 mm threshold required for standard endmill clearance in a 3-axis CNC operation, and applying this fillet eliminates the avoidable $20.0 per part cost associated with small tools or EDM."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal vertical corner edges totaling 48.0 mm length",
+      "parameters": "R1.5 mm",
+      "rationale": "A consistent R1.5 mm radius across all 8 affected faces ensures uniform tool engagement and prevents the need for complex dogbone features or secondary operations."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but incurs a $20.0 per part surcharge due to four sharp internal vertical corners measuring 0.0 mm against the 1.5 mm threshold. Applying R1.5 mm fillets eliminates this avoidable cost and ensures standard endmill clearance without requiring secondary EDM operations.",
+    "cost_driver_warning": "The avoidable $20.0 per part charge for sharp corners represents a significant recurring expense that scales directly with batch size, whereas the $120.0 one-off programming fee is fixed regardless of volume. Ignoring the 0.0 mm internal radii forces shop-floor personnel to use smaller tools or EDM, inflating cycle time and tool wear.",
+    "tradeoff_comparison": "Applying R1.5 mm fillets within the current 3-axis CNC process removes the $20.0 per part penalty, while Agent 1's injection molding alternative introduces unverified high-volume tooling costs that may not justify the low unit economics of this small batch.",
+    "priority_checklist": [
+     "Apply R1.5 mm fillets to the four sharp internal vertical corners at centroid [0.0, 0.0, 6.0] to meet the 1.5 mm threshold and eliminate the $20.0 per part avoidable cost.",
+     "Verify stock material availability matches the $1.86 per part estimate before releasing drawings to manufacturing.",
+     "Confirm that the single +Z setup plan remains optimal after filleting, ensuring no new flips or setups are introduced."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "two equal pockets",
+   "process": "cnc_metal_3axis",
+   "seconds": 25.8,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 3.4,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 13.76,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to leverage 100% face accessibility without flips, securing the stock in a standard vise or fixture.",
+    "orientation_advice": "Maintain the current +Z orientation to maximize tool access, but redesign the eight sharp internal vertical corners to include R1.5 mm fillets so standard endmills can clear them without requiring small-diameter tools or EDM.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing 3-axis vs 5-axis CNC milling to evaluate if the additional axes reduce setup time despite higher machine hourly rates."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "8 sharp internal vertical corners",
+      "parameters": "R1.5 mm",
+      "rationale": "The measured 0.0 mm radius violates the 1.5 mm threshold for standard endmill clearance, and applying this fillet eliminates the need for small tools or EDM while avoiding the $20.0 per part avoidable cost."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal vertical corner edges along the 80.0 mm total edge length",
+      "parameters": "R1.5 mm",
+      "rationale": "Applying this radius across all 16 faces ensures uniform tool access during the single +Z setup and maintains the part's manufacturability score at 90."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but incurs an avoidable $20.0 per part surcharge due to 8 sharp internal vertical corners measuring 0.0 mm against a 1.5 mm threshold. Applying R1.5 mm fillets eliminates the need for small tools or EDM, allowing standard endmills to clear all features in the single +Z setup.",
+    "cost_driver_warning": "The $20.0 per part avoidable cost for sharp corners represents a significant recurring expense that scales directly with batch size, compounding over production runs if left unaddressed.",
+    "tradeoff_comparison": "Applying R1.5 mm fillets within the current 3-axis process avoids the $20.0 per part surcharge and $80.0 one-off EDM cost, whereas Agent 1's alternative of keeping sharp corners forces small-tool usage or secondary EDM operations.",
+    "priority_checklist": [
+     "Apply R1.5 mm fillets to all 8 sharp internal vertical corners across the 16 affected faces to meet the 1.5 mm threshold.",
+     "Verify the updated geometry eliminates the $20.0 per part avoidable cost for small tools or EDM in the rough cost estimate.",
+     "Release drawings to manufacturing only after confirming the filleted design allows standard endmill clearance without requiring additional setups."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "wide and narrow pocket",
+   "process": "cnc_metal_3axis",
+   "seconds": 27.2,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 3.4,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 13.33,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     },
+     {
+      "label": "Deep features: slow long-reach cutting",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner",
+    "tool_reach"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize accessibility, as no flips are required and all faces are reachable from the top.",
+    "orientation_advice": "Maintain the current +Z orientation to preserve 100% face accessibility; add R4.0 mm fillets to the eight sharp internal vertical corners to allow standard endmill clearance and eliminate the $20.0 per part surcharge.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: switching to a 5-axis mill to evaluate if reduced setup time offsets the higher machine rate, though the current 3-axis process is already optimal with zero flips required."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "8 sharp internal vertical corners (0 mm radius)",
+      "parameters": "R4.0 mm",
+      "rationale": "The measured 0.0 mm radius violates the 4.0 mm threshold required for standard endmill clearance, and adding R4.0 mm fillets eliminates the $20.0 per part surcharge for small tools or EDM."
+     },
+     {
+      "operation": "Offset Face",
+      "target_feature": "Slot/pocket region (7.00 mm width)",
+      "parameters": "Widen to 8.00 mm minimum",
+      "rationale": "The 7.00 mm slot is narrower than the 8.00 mm tool diameter, causing a tool reach warning; widening it ensures the endmill fits without leaving a radius."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability but incurs avoidable costs due to 8 sharp internal corners and a 7.0 mm slot narrower than the 8.0 mm tool diameter. Applying R4.0 mm fillets and widening the slot eliminates the $20.0 per part surcharge for small tools or EDM while maintaining single-setup accessibility.",
+    "cost_driver_warning": "The avoidable sharp corner cost adds $20.0 per part plus an $80.0 one-off charge, which scales directly with batch size and dominates unit economics if ignored. Additionally, the 7.0 mm slot requires a smaller endmill than standard practice, increasing tool wear and risk of chatter during deep feature cutting.",
+    "tradeoff_comparison": "Retaining the current 3-axis process with R4.0 mm fillets and an 8.0 mm slot avoids the $20.0 per part surcharge without introducing higher machine rates or additional setups.",
+    "priority_checklist": [
+     "Widen the 7.0 mm slot to at least 8.0 mm to accommodate standard endmill diameter and prevent tool reach errors.",
+     "Apply R4.0 mm fillets to all 8 sharp internal vertical corners to meet the threshold and eliminate the $20.0 per part surcharge.",
+     "Verify updated geometry against the baseline report before releasing drawings to ensure no new defects were introduced during CAD modification."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "stepped pocket",
+   "process": "cnc_metal_3axis",
+   "seconds": 27.6,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 4.97,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 16.87,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Execute a single setup using +Z orientation to maximize accessibility across all faces without requiring part flips.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% face accessibility and avoids the need for secondary operations or complex re-fixturing.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing a rotating endmill strategy against a stepped parting line approach to evaluate if reducing the 8 sharp internal corners from 0.0 mm to R5.0 mm fillets would lower the avoidable $20.0 per part and $80.0 one-off costs."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "8 sharp internal vertical corners",
+      "parameters": "R5.0 mm",
+      "rationale": "The 0.0 mm radius violates the 5.0 mm threshold required for standard endmill clearance, so applying R5.0 mm fillets eliminates the need for small tools or EDM and removes the avoidable $20.0 per part and $80.0 one-off costs."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal vertical corner edges along 72.0 mm total edge length",
+      "parameters": "R5.0 mm",
+      "rationale": "Applying the minimum CNC internal corner radius ensures tool access without requiring part flips or complex re-fixturing during the single +Z setup."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but requires R5.0 mm fillets on 8 sharp internal vertical corners to meet the 5.0 mm threshold for standard endmill clearance. Applying these fillets eliminates the avoidable $20.0 per part and $80.0 one-off costs associated with small tools or EDM.",
+    "cost_driver_warning": "The avoidable $20.0 per part charge for sharp corners represents a significant recurring expense that scales directly with batch size if left unaddressed. Ignoring the R5.0 mm radius requirement forces shop-floor operators to use fragile micro-tools or secondary EDM operations, increasing tool wear and cycle time.",
+    "tradeoff_comparison": "Applying R5.0 mm fillets within the current 3-axis process removes the $20.0 per part surcharge while maintaining the single-setup strategy, whereas retaining sharp corners forces costly specialized machining without improving overall accessibility.",
+    "priority_checklist": [
+     "Apply R5.0 mm fillets to all 8 sharp internal vertical corners to meet the 5.0 mm threshold and enable standard endmill clearance.",
+     "Verify that the updated geometry maintains 100% face accessibility in the +Z orientation without requiring part flips.",
+     "Release drawings to manufacturing only after confirming the avoidable $20.0 per part and $80.0 one-off costs are removed from the quote."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "L-shaped pocket",
+   "process": "cnc_metal_3axis",
+   "seconds": 24.4,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 4.67,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 17.06,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize face accessibility and avoid flips, securing stock in a standard vise.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% face accessibility without requiring additional setups or complex fixturing changes.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing against injection molding for higher volumes to evaluate if the avoidable $20.0 per part sharp corner cost is justified by tooling amortization."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "5 sharp internal vertical corners at centroid [-6.281, -6.281, 15.0]",
+      "parameters": "R1.5 mm",
+      "rationale": "The measured 0.0 mm radius violates the 1.5 mm threshold required for standard endmill clearance, and applying this fillet eliminates the avoidable $20.0 per part sharp corner cost."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal vertical corners along the 50.0 mm total edge length",
+      "parameters": "R1.5 mm",
+      "rationale": "A uniform radius across all 10 affected faces ensures consistent toolpath generation and prevents the need for complex dogbone features or EDM operations."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but requires R1.5 mm fillets on 5 sharp internal vertical corners to meet standard endmill clearance limits and eliminate avoidable costs. Applying these fixes removes the $20.0 per part surcharge for small tools or EDM while maintaining the single-setup +Z orientation.",
+    "cost_driver_warning": "The avoidable $20.0 per part charge for sharp corners scales directly with batch size, making it a significant recurring expense that compounds over production runs if left unaddressed.",
+    "tradeoff_comparison": "Applying R1.5 mm fillets within the current 3-axis process eliminates the $20.0 per part surcharge, whereas retaining the sharp geometry forces expensive small-tool or EDM operations without reducing the base cutting time.",
+    "priority_checklist": [
+     "Apply R1.5 mm fillets to all 5 sharp internal vertical corners at centroid [-6.281, -6.281, 15.0] to meet the 1.5 mm threshold and enable standard endmill clearance.",
+     "Verify that the updated geometry maintains 100% face accessibility in the +Z orientation without requiring additional setups or flips.",
+     "Remove the avoidable $20.0 per part cost line item from the rough estimate once the sharp corner defect is resolved."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "cross pocket",
+   "process": "cnc_metal_3axis",
+   "seconds": 24.5,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 4.67,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 17.21,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize face accessibility and eliminate flips, securing the stock with standard vises or fixtures.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% face accessibility without requiring secondary operations, though note that sharp internal vertical corners will still require endmill clearance.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding for high-volume batches to evaluate if the $20.0 per-part cost of small tools or EDM for sharp corners can be amortized."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "8 sharp internal vertical corners (0 mm radius, 80.0 mm total edge length)",
+      "parameters": "R5.0 mm",
+      "rationale": "The measured 0.0 mm radius violates the 5.0 mm threshold required for standard endmill clearance; applying R5.0 mm fillets eliminates the need for EDM or small tools, avoiding the $20.0 per-part and $80.0 one-off avoidable costs."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal corner transitions near centroid [0.0, 0.0, 15.0]",
+      "parameters": "R5.0 mm",
+      "rationale": "Ensures uniform toolpath generation across all 16 affected faces during the single +Z setup without requiring additional fixtures or flips."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but incurs an avoidable $20.0 per-part surcharge for 8 sharp internal vertical corners due to a 0.0 mm radius violating the 5.0 mm threshold. Applying R5.0 mm fillets eliminates the need for small tools or EDM, reducing cycle time and preventing tool breakage during the single +Z setup.",
+    "cost_driver_warning": "The $20.0 per-part charge for sharp corners represents a recurring expense that scales directly with batch size, whereas fixing the geometry removes this avoidable cost entirely without increasing the $120.0 one-off programming fee.",
+    "tradeoff_comparison": "Applying R5.0 mm fillets in the current 3-axis process avoids the $20.0 per-part penalty and $80.0 one-off surcharge, while switching to injection molding introduces unverified tooling costs that may not amortize for low volumes.",
+    "priority_checklist": [
+     "Apply R5.0 mm fillets to all 8 sharp internal vertical corners to meet the 5.0 mm threshold and eliminate the avoidable $20.0 per-part cost.",
+     "Verify fixture design accommodates the updated geometry without requiring additional setups or flips during machining.",
+     "Release drawings only after confirming the $120.0 one-off programming fee covers the modified toolpaths for the single +Z setup."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "8 mm slot",
+   "process": "cnc_metal_3axis",
+   "seconds": 27.1,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 2.21,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 8.52,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize face accessibility and eliminate flips, securing the stock with standard vises or fixtures.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% access across all cardinal directions without requiring secondary operations.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding for high-volume batches to compare per-part costs against the $8.52 cutting time and $20.00 avoidable sharp corner surcharge."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "4 sharp internal vertical corners at centroid [0.0, 0.0, 16.0]",
+      "parameters": "R3.0 mm",
+      "rationale": "The measured 0.0 mm radius violates the 3.0 mm threshold required for standard endmill clearance; applying R3.0 mm fillets eliminates the need for EDM or small-tooling operations and avoids the $20.00 per part avoidable surcharge."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal corner edges along the 32.0 mm total edge length",
+      "parameters": "R3.0 mm",
+      "rationale": "A consistent radius across all affected faces ensures uniform toolpath generation and prevents tool breakage during the single setup machining operation."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but incurs an avoidable $20.00 per part surcharge due to four zero-radius internal vertical corners violating the 3.0 mm endmill clearance limit. Applying R3.0 mm fillets eliminates this penalty and ensures standard toolpath generation without secondary EDM operations.",
+    "cost_driver_warning": "The sharp internal corners trigger a $20.00 per part avoidable surcharge that scales directly with batch size, making the current geometry economically unsustainable for production runs exceeding low volumes. Ignoring the R3.0 mm radius requirement forces small-tooling or EDM work that increases cycle time and tool wear risk.",
+    "tradeoff_comparison": "Applying R3.0 mm fillets removes the $20.00 per part surcharge while maintaining the efficient single-setup 3-axis process, whereas Agent 1's alternative of retaining sharp corners locks in this recurring cost penalty.",
+    "priority_checklist": [
+     "Apply R3.0 mm fillets to the four sharp internal vertical corners at centroid [0.0, 0.0, 16.0] to meet the 3.0 mm threshold and eliminate the $20.00 per part avoidable surcharge.",
+     "Verify that the updated geometry maintains 100% face accessibility in the +Z orientation without requiring additional setups or flips.",
+     "Confirm batch size economics before releasing drawings, ensuring the avoided sharp corner cost outweighs any potential tooling changes."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "6 mm slot",
+   "process": "cnc_metal_3axis",
+   "seconds": 22.0,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 2.21,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 8.32,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize accessibility, as all faces are fully reachable without flips. Redesign the four sharp internal vertical corners from 0.0 mm to at least R1.5 mm fillets or dogbones to ensure standard endmill clearance and eliminate the $20.0 per part surcharge for small tools or EDM.",
+    "orientation_advice": "Maintain the current +Z orientation since it provides 100% face accessibility with zero flips required. This alignment allows a single setup to complete the order, minimizing loading time and programming effort while keeping the part stable in the vise.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding feasibility if batch size increases, as it would eliminate sharp internal corners entirely but require mold tooling investment."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "4 sharp internal vertical corners (0.0 mm radius)",
+      "parameters": "R1.5 mm",
+      "rationale": "The measured 0.0 mm radius violates the 1.5 mm threshold required for standard endmill clearance, so applying R1.5 mm fillets eliminates the need for small tools or EDM and avoids the $20.0 per part surcharge."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal vertical corner edges along centroid Z=17.0 mm",
+      "parameters": "R1.5 mm",
+      "rationale": "Applying fillets to these 8 faces at the specified radius ensures smooth toolpath transitions during machining and prevents tool breakage."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but requires R1.5 mm fillets on four sharp internal vertical corners to avoid small-tool machining or EDM.",
+    "cost_driver_warning": "Ignoring the 0.0 mm radius will incur a $20.0 per part surcharge for specialized tooling, compounding significantly over production batches.",
+    "tradeoff_comparison": "Applying R1.5 mm fillets in the current CNC process eliminates the avoidable surcharge, whereas Agent 1's injection molding alternative introduces unquantified mold costs and cycle time penalties.",
+    "priority_checklist": [
+     "Apply R1.5 mm fillets to the four sharp internal vertical corners along the Z=17.0 mm centroid to meet the 1.5 mm threshold.",
+     "Verify toolpath generation confirms standard endmill clearance without requiring small tools or EDM operations.",
+     "Release drawings only after confirming the $20.0 per part avoidable cost is removed from the rough estimate."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "pocket with island",
+   "process": "cnc_metal_3axis",
+   "seconds": 23.7,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 3.59,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 14.56,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maintain 100% face accessibility without flips, securing the stock in a standard vise.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides full access to all cardinal faces and eliminates the need for secondary operations.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding feasibility if batch size increases, to evaluate cost savings against the $20.0 per part sharp corner surcharge."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "4 sharp internal vertical corners at centroid [0.0, 0.0, 15.0]",
+      "parameters": "R4.0 mm",
+      "rationale": "The measured 0.0 mm radius violates the 4.0 mm threshold required for standard endmill clearance, and applying this fillet eliminates the avoidable $20.0 per part surcharge associated with small tools or EDM."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal corner edges along the 40.0 mm total edge length",
+      "parameters": "R4.0 mm",
+      "rationale": "A uniform radius across all 8 affected faces ensures consistent toolpath generation and prevents the need for complex dogbone geometry."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but incurs an avoidable $20.0 per part surcharge due to four sharp internal vertical corners measuring 0.0 mm against a 4.0 mm threshold. Applying R4.0 mm fillets eliminates the need for small tools or EDM, reducing cycle time and preventing tool breakage during production.",
+    "cost_driver_warning": "The avoidable $20.0 per part charge for sharp corners scales directly with batch size, making it significantly more expensive than the $14.56 per part cutting time over a production run. Ignoring the 40.0 mm total edge length of these features risks tool deflection and extended cycle times if machinists attempt to use smaller endmills.",
+    "tradeoff_comparison": "Applying R4.0 mm fillets within the current 3-axis CNC process removes the $20.0 per part surcharge, whereas Agent 1's injection molding alternative introduces new tooling costs that may not justify savings for low-volume batches.",
+    "priority_checklist": [
+     "Apply R4.0 mm fillets to the four sharp internal vertical corners at centroid [0.0, 0.0, 15.0] to meet the 4.0 mm threshold and eliminate the $20.0 per part surcharge.",
+     "Verify the updated geometry maintains 100% face accessibility in the +Z orientation without requiring additional setups or flips.",
+     "Release drawings only after confirming the avoidable sharp corner cost is removed from the rough estimate."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "triangular pocket",
+   "process": "cnc_metal_3axis",
+   "seconds": 21.7,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Stock material",
+      "per_part": 3.65,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Cutting time",
+      "per_part": 13.37,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Loading the part",
+      "per_part": 4.0,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Programming and setup",
+      "per_part": 0.0,
+      "one_off": 120.0,
+      "avoidable": false
+     },
+     {
+      "label": "Sharp corners: small tools or EDM",
+      "per_part": 20.0,
+      "one_off": 80.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "cnc_metal_3axis",
+    "setup_plan": "Machine in a single setup using +Z orientation to maximize face accessibility and eliminate flips, securing the stock with a standard vise or fixture.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% access across all cardinal directions without requiring additional setups or complex re-orientations.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: Injection molding feasibility to evaluate if the avoidable $20.0 per part sharp corner cost can be eliminated through mold design."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Fillet",
+      "target_feature": "3 sharp internal vertical corners at centroid [0.0, 0.0, 15.0]",
+      "parameters": "R1.5 mm",
+      "rationale": "The measured 0.0 mm radius violates the 1.5 mm threshold required for standard endmill clearance in a 3-axis setup, and applying this fillet eliminates the avoidable $20.0 per part sharp corner cost."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Internal vertical corners along 30.0 mm total edge length",
+      "parameters": "R1.5 mm",
+      "rationale": "A consistent R1.5 mm radius across all 6 affected faces ensures uniform tool engagement and prevents the need for EDM or small tools during machining."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but requires R1.5 mm fillets on three sharp internal vertical corners to meet standard endmill clearance limits and avoid EDM costs. Applying these fixes eliminates the $20.0 per part surcharge while maintaining the efficient single-setup 3-axis process.",
+    "cost_driver_warning": "The avoidable $20.0 per part cost for small tools or EDM on sharp corners scales directly with batch size, making it a significant recurring expense if left unaddressed. Ignoring the R1.5 mm radius requirement forces operators to use fragile micro-tools or secondary operations that increase cycle time and tool wear.",
+    "tradeoff_comparison": "Applying R1.5 mm fillets in the current 3-axis process eliminates the $20.0 per part surcharge, whereas Agent 1's injection molding alternative introduces new tooling costs without guaranteeing cost elimination for low-volume production.",
+    "priority_checklist": [
+     "Apply R1.5 mm fillets to all three sharp internal vertical corners at centroid [0.0, 0.0, 15.0] to meet the 1.5 mm threshold and eliminate the $20.0 per part avoidable cost.",
+     "Verify fixture design accommodates the updated geometry without requiring additional setups or complex re-orientations.",
+     "Confirm batch size justifies the $120.0 one-off programming and setup cost before releasing drawings to manufacturing."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "solid box",
+   "process": "injection_molding",
+   "seconds": 23.6,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 3800.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.36,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.05,
+      "one_off": 570.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Utilize a two-part mold with a conceptual flange-face parting line along the \u00b1Z pull axis to accommodate the 40.0 mm by 30.0 mm footprint. Redesign the eight vertical wall faces currently at 0.0 deg draft to meet the 1.0 deg minimum requirement, preventing sticking and avoiding the $570.0 one-off tool rework cost.",
+    "orientation_advice": "Maintain the +Z orientation to leverage full pull-axis visibility for clean ejection without side-action slides. Applying a uniform 1.0 deg taper to all vertical walls ensures reliable release while keeping the parting line simple and avoiding stepped parting lines.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing injection molding against aluminum die casting or CNC machining if batch sizes shift, as the current process incurs a $3800.0 one-off tooling cost."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "8 vertical wall faces",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on these faces fails the 1.0 deg minimum threshold, causing sticking and risking scrap; applying 1.5 deg ensures reliable mold release and avoids the $570.0 one-off tool rework cost."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "Vertical walls near centroid [0.0, 0.0, 2.0]",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "Targeting the specific region at Z=2.0 mm ensures the taper is applied where it will most effectively prevent ejection failure during the \u00b1Z mold pull."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes geometric validation but requires immediate CAD modification to add draft to eight vertical wall faces currently at 0.0 deg, which violates the 1.0 deg minimum threshold. Applying a 1.5 deg taper prevents ejection failure and avoids the $570.0 one-off tool rework cost.",
+    "cost_driver_warning": "The avoidable $570.0 one-off charge for missing draft represents a significant hidden risk, as insufficient draft causes sticking and scrap that accumulates over production runs. Ignoring this fix forces mold rework during the first batch, compounding the initial $3800.0 tooling investment.",
+    "tradeoff_comparison": "Applying 1.5 deg draft within injection molding avoids the $570.0 one-off rework cost and eliminates scrap risk, whereas switching to die casting or CNC machining introduces unverified process risks without resolving the geometric defect.",
+    "priority_checklist": [
+     "Apply a 1.5 deg draft to all eight vertical wall faces currently at 0.0 deg to exceed the 1.0 deg minimum threshold.",
+     "Verify the $3800.0 one-off tooling quote reflects the updated mold design before releasing drawings.",
+     "Confirm batch size justifies the $3800.0 tooling investment against alternative manufacturing processes."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "open tray",
+   "process": "injection_molding",
+   "seconds": 22.3,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4500.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.42,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 675.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Utilize a standard two-plate mold with a flange-face parting line along the \u00b1Z pull axis to accommodate the 80.0 mm by 50.0 mm footprint. Redesign the 16 vertical wall faces currently at 0.0 deg draft to meet the 3.0 deg minimum requirement, preventing sticking and avoiding the $675.0 one-off tool rework cost.",
+    "orientation_advice": "Maintain the +Z orientation to leverage the 100.0% pull axis visibility and simplify ejection logic. Applying a consistent 3.0 deg taper to all vertical walls ensures reliable part release without requiring side-action slides or complex stepped parting lines.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing the total cost of injection molding against CNC machining for low-volume batches to evaluate if the $4500.0 one-off tooling investment is justified."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "16 vertical wall faces",
+      "parameters": "+3.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on these walls fails the 3.0 deg minimum threshold, causing sticking and scrap during ejection; applying a 3.5 deg taper ensures reliable release along the \u00b1Z pull axis."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "16 vertical wall faces",
+      "parameters": "+3.5 deg from flange face",
+      "rationale": "A consistent taper across all affected walls prevents part sticking and avoids the $675.0 one-off tool rework cost associated with missing draft."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability but requires immediate CAD intervention on 16 vertical walls currently at 0.0 deg draft against a 3.0 deg minimum limit. Applying the required taper prevents sticking and avoids the $675.0 one-off tool rework cost during ejection.",
+    "cost_driver_warning": "The $4500.0 one-off tooling investment is significant for low-volume batches, and missing draft will trigger a $675.0 rework charge plus increased scrap rates that compound over production cycles.",
+    "tradeoff_comparison": "Applying the 3.5 deg draft fix within injection molding avoids the $675.0 rework cost, whereas switching to CNC machining eliminates tooling costs but increases per-part expense and cycle time.",
+    "priority_checklist": [
+     "Apply +3.5 deg draft to all 16 vertical wall faces to exceed the 3.0 deg minimum threshold and ensure reliable mold release.",
+     "Verify the $4500.0 one-off tooling quote against CNC machining costs for low-volume batches before releasing drawings.",
+     "Confirm the +Z orientation maintains 100% pull axis visibility after applying the taper to simplify ejection logic."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "deep tray",
+   "process": "injection_molding",
+   "seconds": 20.5,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4100.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.43,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 615.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Proceed with a two-part mold using a conceptual flange-face parting line along the \u00b1Z pull axis to maintain full visibility.",
+    "orientation_advice": "Maintain the +Z orientation to leverage 100% pull-axis visibility, but redesign the 16 vertical wall faces currently at 0.0 deg draft to meet the 2.0 deg minimum requirement and avoid sticking.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing injection molding against aluminum die casting or CNC machining to evaluate cost trade-offs if batch size changes."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "16 vertical wall faces",
+      "parameters": "+2.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on these faces fails the 2.0 deg minimum threshold, causing sticking and scrap during ejection; applying 2.5 deg ensures reliable release along the \u00b1Z pull axis."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "Vertical walls near centroid [0.0, 0.0, 25.469]",
+      "parameters": "+2.5 deg from flange face",
+      "rationale": "Applying draft to these specific faces avoids the $0.06 per part and $615.0 one-off avoidable costs associated with tool rework and sticking."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes geometric validation but requires immediate redesign of 16 vertical wall faces currently at 0.0 deg draft against the 2.0 deg minimum limit. Applying 2.5 deg draft to these faces is mandatory to prevent sticking and avoid $615.0 in one-off tool rework costs.",
+    "cost_driver_warning": "The $0.06 per part scrap cost from insufficient draft compounds rapidly over production runs, while the $615.0 one-off tool rework fee represents a significant hidden risk if the 0.0 deg walls are not corrected before cutting steel.",
+    "tradeoff_comparison": "Applying the required 2.5 deg draft within injection molding avoids the $615.0 rework penalty and eliminates the $0.06 per part scrap cost, whereas switching to alternative processes like die casting would introduce new tooling complexities without resolving the geometric constraint.",
+    "priority_checklist": [
+     "Apply 2.5 deg draft to all 16 vertical wall faces currently at 0.0 deg to exceed the 2.0 deg minimum threshold.",
+     "Verify the $4100.0 one-off tooling quote reflects the updated geometry before releasing drawings.",
+     "Confirm batch size justifies the $4100.0 tooling investment against the $0.43 per part material and cycle cost."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "round cup",
+   "process": "injection_molding",
+   "seconds": 20.7,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4122.25,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.4,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 618.34,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Utilize a two-part mold with a conceptual flange-face parting line to accommodate the \u00b1Z pull axis, ensuring all vertical walls receive at least 1.0 deg of draft to prevent sticking and avoid the $618.34 one-off tool rework cost.",
+    "orientation_advice": "Maintain the current +Z orientation as it provides 100% pull-axis visibility with zero undercuts, but apply a minimum 1.0 deg taper to the 114 vertical wall faces currently at 0.0 deg to resolve the insufficient draft warning.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: switching to CNC machining for low-volume batches to eliminate the $4122.25 tooling one-off cost and avoid draft requirements entirely."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "114 vertical wall faces",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on these walls violates the 1.0 deg minimum threshold, causing sticking and scrap during ejection; applying 1.5 deg ensures reliable release without tool rework."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "Vertical planar and cylindrical walls",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "A uniform taper across all vertical surfaces prevents negative draft areas and eliminates the $618.34 one-off tool rework cost associated with missing draft."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes manufacturability checks but requires immediate CAD updates to add 1.5 deg draft to 114 vertical wall faces currently at 0.0 deg, as this violates the 1.0 deg minimum threshold and risks sticking during ejection. Applying this taper eliminates the $618.34 one-off tool rework cost and prevents scrap accumulation on the shop floor.",
+    "cost_driver_warning": "The avoidable $618.34 one-off tool rework charge is the primary financial risk, as insufficient draft forces mold modification or causes ejection failure that accumulates scrap beyond the base $0.4 per part material and cycle cost.",
+    "tradeoff_comparison": "Retaining injection molding with the 1.5 deg draft fix avoids the $618.34 rework charge while keeping the $4122.25 tooling investment, whereas switching to CNC eliminates tooling costs but removes draft requirements entirely.",
+    "priority_checklist": [
+     "Apply a 1.5 deg taper to all 114 vertical wall faces to exceed the 1.0 deg minimum draft limit and ensure reliable mold release.",
+     "Validate the updated geometry against the \u00b1Z pull axis to confirm zero undercuts remain after adding draft.",
+     "Approve the $4122.25 one-off tooling quote only after confirming the draft modifications eliminate the $618.34 avoidable rework cost."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "tray with boss",
+   "process": "injection_molding",
+   "seconds": 22.8,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4500.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.42,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 675.0,
+      "avoidable": true
+     },
+     {
+      "label": "Thick walls: longer cooling",
+      "per_part": 1.26,
+      "one_off": 0.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle",
+    "thick_wall"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Implement a flange-face parting line strategy to accommodate vertical walls without side-action slides, ensuring clean ejection across the 68 faces currently at 0.0 deg draft. Core out the 52 faces exceeding the 4.0 mm wall thickness limit from 7.84 mm down to the maximum allowable thickness to eliminate sink marks and reduce cycle time penalties.",
+    "orientation_advice": "Maintain the selected +Z orientation to leverage the 100% pull axis visibility and avoid introducing undercuts that would require complex mold construction. Apply a minimum 3.0 deg draft taper to all vertical walls to prevent sticking and scrap during ejection, ensuring the parting line remains accessible for tool maintenance.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing injection molding against aluminum die casting or CNC machining for low-volume batches to evaluate if the $4500.0 one-off tooling cost is justified."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "68 vertical wall faces",
+      "parameters": "+3.5 deg from flange face",
+      "rationale": "Increases draft from 0.0 deg to exceed the 3.0 deg minimum threshold, preventing sticking and scrap during ejection while avoiding the $675.0 one-off tool rework cost."
+     },
+     {
+      "operation": "Shell / Core Out",
+      "target_feature": "52 faces exceeding thickness limit",
+      "parameters": "4.0 mm max wall thickness",
+      "rationale": "Reduces the 7.84 mm maximum wall thickness to the 4.0 mm limit to eliminate sink marks and remove the $1.26 per part cycle time penalty."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part is viable for injection molding but requires immediate geometric corrections to avoid $1.26 per part cycle time penalties and $675.0 in tool rework. Applying 3.5 deg draft to the 68 vertical walls and coring out the 52 faces from 7.84 mm to 4.0 mm thickness is mandatory before releasing drawings.",
+    "cost_driver_warning": "The thick wall defect drives a $1.26 per part cycle time penalty that accumulates rapidly over production batches, far exceeding the one-time tooling cost of $4500.0 if left uncorrected.",
+    "tradeoff_comparison": "Implementing Agent 2's geometric fixes within injection molding avoids recurring cycle time penalties and rework costs, whereas switching to alternative processes ignores the validated geometry report without resolving the physical constraints.",
+    "priority_checklist": [
+     "Apply 3.5 deg draft to all 68 vertical wall faces to exceed the 3.0 deg minimum threshold and prevent sticking.",
+     "Core out the 52 faces exceeding the 4.0 mm limit from 7.84 mm to eliminate sink marks and reduce cycle time.",
+     "Validate the $4500.0 one-off tooling quote against batch size economics before releasing drawings."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "tray with ribs",
+   "process": "injection_molding",
+   "seconds": 22.3,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4500.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.43,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 675.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Utilize a two-part mold with a flange-face parting line to accommodate the \u00b1Z pull axis, ensuring the 52 vertical wall faces receive a minimum 1.0 deg draft angle during CAD redesign.",
+    "orientation_advice": "Maintain the current +Z orientation to preserve 100% pull-axis visibility and avoid introducing undercuts that would require side-action slides or collapsible cores.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing injection molding against aluminum die casting for high-volume batches to evaluate tooling cost amortization."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "52 vertical wall faces",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on these faces fails the 1.0 deg minimum threshold, risking sticking and scrap during ejection; applying 1.5 deg ensures reliable release along the \u00b1Z pull axis."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "Vertical walls near centroid [0.0, 0.0, 9.968]",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "Targeting the specific region at Z 9.968 mm ensures uniform taper across all affected faces to eliminate the $0.06 per part scrap cost and avoidable $675.0 one-off tool rework."
+     }
+    ],
+    "verified_patch_applied": false
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes geometric validation but requires immediate CAD redesign to add draft to 52 vertical wall faces currently at 0.0 deg against the 1.0 deg minimum threshold. Proceeding without this fix risks ejection failure, scrap, and tool rework during production.",
+    "cost_driver_warning": "The avoidable $675.0 one-off tool rework charge for missing draft is the primary financial risk, compounding with a recurring $0.06 per part scrap cost that accumulates rapidly over production batches.",
+    "tradeoff_comparison": "Applying 1.5 deg draft to the current injection molding process eliminates the avoidable costs and ensures reliable release, whereas Agent 1's die casting alternative introduces unverified tooling complexity without guaranteed savings on this specific geometry.",
+    "priority_checklist": [
+     "Apply +1.5 deg draft to all 52 vertical wall faces near centroid [0.0, 0.0, 9.968] to exceed the 1.0 deg minimum threshold and ensure reliable ejection along the \u00b1Z pull axis.",
+     "Verify the $4500.0 one-off tooling quote includes provisions for the new draft angles before releasing drawings to avoid additional rework charges.",
+     "Confirm batch size justifies the $4500.0 tooling investment against the $0.43 per part material and cycle time cost."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "plate with holes",
+   "process": "injection_molding",
+   "seconds": 25.0,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4100.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.39,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 615.0,
+      "avoidable": true
+     },
+     {
+      "label": "Thick walls: longer cooling",
+      "per_part": 0.25,
+      "one_off": 0.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle",
+    "thick_wall"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Implement a flange-face parting line strategy to accommodate the \u00b1Z pull axes without requiring side-action slides, as no undercuts were detected. Redesign the 216 vertical wall faces to meet the 1.0 deg minimum draft requirement, preventing sticking and avoiding the $615.0 one-off tool rework cost. Core out the 220 faces currently at 5.0 mm thickness to the 4.0 mm limit to reduce cycle time and eliminate the $0.25 per part cooling penalty.",
+    "orientation_advice": "Maintain the selected +Z orientation to leverage the 100% pull axis visibility and simplify mold construction. Apply a minimum 1.0 deg draft taper to all vertical walls to ensure reliable ejection, as the current 0.0 deg measurement risks damage during part removal. Verify that the stepped parting line does not introduce new undercuts before finalizing the tool design.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing injection molding against aluminum die casting to evaluate cost efficiency given the 11.44 cm3 volume and $4100.0 one-off tooling investment."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "216 vertical wall faces",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on these faces violates the 1.0 deg minimum limit, causing sticking and risking damage during ejection; applying 1.5 deg ensures reliable release without requiring side-action slides."
+     },
+     {
+      "operation": "Shell / Core Out",
+      "target_feature": "220 thick wall faces",
+      "parameters": "4.0 mm max thickness",
+      "rationale": "Current 5.0 mm wall sections exceed the 4.0 mm limit, extending cooling cycles and increasing cycle time costs; reducing to 4.0 mm improves thermal management while maintaining structural integrity."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part is viable for injection molding but requires immediate geometric corrections to avoid $615.0 in tool rework and $0.25 per-part cycle penalties. The 0.0 deg draft on 216 vertical faces violates the 1.0 deg minimum limit, while 220 faces exceed the 4.0 mm wall thickness limit at 5.0 mm.",
+    "cost_driver_warning": "The avoidable $615.0 one-off tool rework cost for missing draft and the $0.25 per-part cooling penalty from thick walls will compound significantly over production batches if not corrected before cutting steel.",
+    "tradeoff_comparison": "Implementing Agent 1's flange-face parting line with the required 1.5 deg draft and 4.0 mm wall thickness reduces cycle time and avoids rework, whereas maintaining current geometry locks in higher scrap rates and extended cooling cycles.",
+    "priority_checklist": [
+     "Apply 1.5 deg draft to all 216 vertical wall faces to exceed the 1.0 deg minimum limit and prevent sticking during ejection.",
+     "Core out the 220 thick wall faces from 5.0 mm to the 4.0 mm maximum thickness limit to eliminate the $0.25 per-part cooling penalty.",
+     "Verify that the flange-face parting line strategy maintains 100% pull axis visibility without introducing new undercuts before releasing drawings."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "L bracket",
+   "process": "injection_molding",
+   "seconds": 22.9,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 3875.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.37,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 581.25,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Utilize a standard two-plate mold with a flange-face parting line to avoid complex side-actions, ensuring the CAD solid remains valid for CAM/tooling without requiring watertightness or open shell repairs. Redesign the 14 vertical wall faces currently at 0.0 deg draft to meet the 3.0 deg minimum threshold, preventing sticking and scrap while avoiding the $581.25 one-off tool rework cost.",
+    "orientation_advice": "Maintain the +Z orientation to leverage the 100% pull axis visibility and simplify the two-part mold construction. Apply a uniform 3.0 deg draft taper to all vertical walls to ensure reliable ejection without relying on EDM detailing or mold re-machining fixes.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing injection molding against aluminum die casting for higher volume batches to evaluate if the $3875.0 one-off tooling cost is justified."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "14 vertical wall faces",
+      "parameters": "+3.0 deg from flange face",
+      "rationale": "The 14 vertical walls currently measure 0.0 deg against the 3.0 deg minimum threshold, causing sticking and scrap; applying a uniform 3.0 deg taper ensures reliable ejection without EDM detailing or tool rework."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "Vertical internal corners",
+      "parameters": "+3.0 deg from flange face",
+      "rationale": "Internal vertical corners must also be tapered to prevent material sticking during ejection and avoid the $581.25 one-off tool rework cost."
+     }
+    ],
+    "verified_patch_applied": false
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes geometric validation but requires immediate draft application to 14 vertical walls currently at 0.0 deg against the 3.0 deg minimum limit. Proceeding without this fix risks ejection failure, scrap, and a $581.25 one-off tool rework cost.",
+    "cost_driver_warning": "The avoidable $581.25 one-off charge for missing draft is the primary financial risk, as it covers potential EDM detailing or mold re-machining rather than simple taper adjustments. Ignoring the 0.0 deg measured value on these walls will force expensive secondary operations during production.",
+    "tradeoff_comparison": "Applying the required 3.0 deg draft to the current injection molding process avoids the $581.25 one-off tool rework cost, whereas Agent 1's alternative of switching to aluminum die casting introduces unverified batch-size economics and higher initial tooling complexity.",
+    "priority_checklist": [
+     "Apply a uniform 3.0 deg draft taper to all 14 vertical wall faces currently at 0.0 deg to meet the minimum threshold.",
+     "Verify that internal vertical corners are also tapered to prevent material sticking during ejection.",
+     "Confirm the $581.25 one-off tool rework cost is avoided before releasing drawings to manufacturing."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [
+     "Utilize a standard two-plate mold with a flange-face parting line to avoid complex side-actions, ensuring the CAD solid remains valid for CAM/tooling without requiring watertightness or open shell repairs. Redesign the 14 vertical wall faces currently at 0.0 deg draft to meet the 3.0 deg minimum threshold, preventing sticking and scrap while avoiding the $581.25 one-off tool rework cost."
+    ],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "hexagonal cap",
+   "process": "injection_molding",
+   "seconds": 21.6,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4041.25,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.38,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 606.19,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Proceed with a two-part mold using a flange-face parting line to accommodate the \u00b1Z pull axis, ensuring the 24 vertical wall faces receive at least 1.0 deg of draft during CAD redesign rather than relying on side-action slides.",
+    "orientation_advice": "Maintain the +Z orientation to maximize pull-axis visibility and simplify ejection logic, but apply a minimum 1.0 deg taper to all vertical walls to prevent sticking and avoid the $606.19 one-off tool rework cost.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: switching to CNC machining for low-volume batches to eliminate the $4041.25 one-off tooling cost while accepting higher per-part expenses."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "24 vertical wall faces",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on 24 faces violates the 1.0 deg minimum threshold, risking ejection sticking and incurring $606.19 in avoidable tool rework costs; applying 1.5 deg ensures reliable release along the \u00b1Z pull axis."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "Vertical planar walls",
+      "parameters": "+1.5 deg from flange face",
+      "rationale": "Consistent tapering across all affected faces prevents sink marks and maintains uniform wall thickness during ejection, avoiding scrap and cycle time penalties."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes geometric validation but requires immediate CAD redesign to add 1.5 deg draft to 24 vertical wall faces, as the current 0.0 deg measurement violates the 1.0 deg minimum threshold and risks ejection sticking.",
+    "cost_driver_warning": "Ignoring the required draft will trigger $606.19 in avoidable one-off tool rework costs plus a recurring $0.06 per-part penalty for scrap and cycle time inefficiencies during production.",
+    "tradeoff_comparison": "Applying 1.5 deg draft to the current injection molding process avoids the $606.19 rework cost, whereas Agent 1's CNC alternative eliminates tooling but increases per-part expenses without addressing the root geometric issue.",
+    "priority_checklist": [
+     "Apply 1.5 deg draft to all 24 vertical wall faces to exceed the 1.0 deg minimum threshold and ensure reliable mold release along the \u00b1Z pull axis.",
+     "Verify that the updated geometry maintains uniform wall thickness to prevent sink marks during ejection.",
+     "Confirm the $4041.25 one-off tooling investment is justified by projected batch size before releasing drawings."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "rounded tray",
+   "process": "injection_molding",
+   "seconds": 21.5,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 4287.5,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 0.4,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.06,
+      "one_off": 643.12,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "injection_molding",
+    "setup_plan": "Utilize a two-part mold with a conceptual flange-face parting line to accommodate the \u00b1Z pull axis, ensuring all vertical walls receive a minimum 2.0 deg draft angle to prevent sticking and scrap.",
+    "orientation_advice": "Maintain the current +Z orientation to leverage full pull-axis visibility, but redesign the 128 vertical wall faces currently at 0.0 deg to meet the 2.0 deg threshold before cutting tooling.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: switching to a stepped parting line strategy to simplify core and cavity construction while maintaining the required draft angles."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "128 vertical wall faces",
+      "parameters": "+2.5 deg from flange face",
+      "rationale": "The measured 0.0 deg draft on 128 faces violates the 2.0 deg minimum threshold, risking sticking and scrap during ejection; applying 2.5 deg ensures reliable release along the \u00b1Z pull axis."
+     },
+     {
+      "operation": "Draft",
+      "target_feature": "Vertical walls near centroid [-0.0, 0.0, 9.555]",
+      "parameters": "+2.5 deg from flange face",
+      "rationale": "Targeting the specific centroid region ensures uniform taper distribution across the affected geometry to prevent localized sticking."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part passes geometric validation but requires immediate redesign of 128 vertical wall faces currently at 0.0 deg draft against a 2.0 deg minimum limit to prevent sticking and scrap during ejection. Applying the verified 2.5 deg draft fix is mandatory before cutting tooling to avoid the $643.12 one-off rework cost and per-part penalty.",
+    "cost_driver_warning": "The $643.12 one-off charge for missing-draft rework represents a significant hidden risk if the 0.0 deg walls are not corrected, as it covers tool rework rather than just scrap material costs. Ignoring this defect will force expensive mold modifications after the $4287.5 base tooling investment is sunk.",
+    "tradeoff_comparison": "Applying Agent 2's verified 2.5 deg draft fix within the current injection molding process avoids the $643.12 rework charge, whereas retaining the 0.0 deg geometry forces costly post-tooling modifications or scrap mitigation strategies.",
+    "priority_checklist": [
+     "Apply +2.5 deg draft to all 128 vertical wall faces centered at Z 9.555 mm to exceed the 2.0 deg minimum threshold and ensure reliable mold release.",
+     "Verify the updated CAD model eliminates the insufficient_draft defect before authorizing the $4287.5 one-off tooling quote.",
+     "Confirm the two-part mold pull axis remains \u00b1Z after draft application to maintain full pull-axis visibility and avoid introducing undercuts."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "cast housing",
+   "process": "die_casting",
+   "seconds": 21.4,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 11430.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 1.62,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.24,
+      "one_off": 1714.5,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle",
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "die_casting",
+    "setup_plan": "Implement a two-part mold with a conceptual flange-face parting line to accommodate the \u00b1Z pull axes, ensuring clean ejection without side-actions. Redesign the 16 vertical wall faces to meet the 2.0 deg minimum draft requirement, eliminating the $0.24 per part sticking cost and avoiding tool rework. Add R1.5 mm fillets to the sharp internal edges to prevent hot tears and ensure proper metal flow.",
+    "orientation_advice": "Maintain the current +Z orientation to leverage full pull-axis visibility while applying taper to vertical walls for reliable ejection. The 90.0 mm by 60.0 mm footprint fits standard die casting tooling, but verify clearance around the internal corner region at Z = 12.065 mm where the sharp edge defect is located.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: comparing against CNC machining to evaluate cost efficiency if batch sizes remain low and avoid the $11,430 one-off tooling investment."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "16 vertical wall faces",
+      "parameters": "+2.5 deg from flange face",
+      "rationale": "Exceeds the 2.0 deg minimum draft threshold to prevent sticking and scrap during ejection, avoiding the $0.24 per part cost penalty."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Sharp internal edge at Z = 12.065 mm",
+      "parameters": "R1.5 mm",
+      "rationale": "Replaces the 0.0 mm radius to prevent hot tears and stress concentration while ensuring proper metal flow during die casting."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part is viable for die casting but requires immediate geometric updates to prevent ejection failure and hot tears. Applying 2.5 deg draft to the 16 vertical walls and R1.5 mm fillets to internal corners will eliminate scrap costs and ensure reliable tool release.",
+    "cost_driver_warning": "The $11,430 one-off tooling investment is significant for low-volume batches, while ignoring the $0.24 per part draft penalty risks recurring scrap and ejection damage that exceeds initial savings.",
+    "tradeoff_comparison": "Implementing Agent 1's die casting fixes avoids the $0.24 per part sticking cost but locks in the $11,430 tooling expense, whereas switching to CNC machining eliminates tooling costs but increases per-part time for larger batches.",
+    "priority_checklist": [
+     "Apply 2.5 deg draft to all 16 vertical wall faces to exceed the 2.0 deg minimum and prevent sticking.",
+     "Add R1.5 mm fillets to the sharp internal edge at Z = 12.065 mm to prevent hot tears and ensure metal flow.",
+     "Validate total batch size against the $11,430 one-off tooling cost before releasing drawings."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  },
+  {
+   "part": "cast stepped hub",
+   "process": "die_casting",
+   "seconds": 21.0,
+   "cost_estimate": {
+    "available": true,
+    "reason": "",
+    "lines": [
+     {
+      "label": "Tooling",
+      "per_part": 0.0,
+      "one_off": 10620.0,
+      "avoidable": false
+     },
+     {
+      "label": "Material and cycle time",
+      "per_part": 1.37,
+      "one_off": 0.0,
+      "avoidable": false
+     },
+     {
+      "label": "Missing draft: sticking, scrap, tool rework",
+      "per_part": 0.21,
+      "one_off": 1593.0,
+      "avoidable": true
+     }
+    ]
+   },
+   "defects": [
+    "draft_angle",
+    "sharp_internal_corner"
+   ],
+   "tool_trace": [],
+   "strategist": {
+    "recommended_process": "die_casting",
+    "setup_plan": "Utilize a two-part mold with a flange-face parting line to accommodate the \u00b1Z pull axes, ensuring clean ejection without side-actions since no undercuts were detected. Redesign the 168 vertical wall faces to meet the 3.0 deg minimum draft angle requirement, eliminating the $0.21 per part sticking cost and avoiding the $1593.0 one-off tool rework charge. Add R1.5 mm fillets to the sharp internal edge to prevent hot tears and ensure proper metal flow during solidification.",
+    "orientation_advice": "Maintain the +Z orientation to leverage 100% pull axis visibility for straightforward ejection, but apply draft angles tapering inward relative to this axis rather than relying on external tapers. This conceptual parting strategy avoids complex stepped lines while ensuring clean release. Note that die casting inherently produces a rough surface finish compared to machined parts.",
+    "what_if_findings": [
+     "No what-if tests were run for this review.",
+     "Worth checking: CNC machining for low-volume batches to bypass the $10620.0 one-off tooling cost and eliminate draft requirements entirely."
+    ]
+   },
+   "redesign_engineer": {
+    "feature_tree_fixes": [
+     {
+      "operation": "Draft",
+      "target_feature": "168 vertical wall faces",
+      "parameters": "+3.5 deg from +Z pull axis",
+      "rationale": "The measured 0.0 deg draft fails the 3.0 deg minimum threshold, risking sticking and scrap during ejection; applying 3.5 deg ensures reliable release along the \u00b1Z mold pull axes."
+     },
+     {
+      "operation": "Fillet",
+      "target_feature": "Sharp internal edge (87.8 mm total length)",
+      "parameters": "R1.5 mm",
+      "rationale": "The 0.0 mm radius violates the 1.5 mm threshold, creating stress concentration and hot tear risks during solidification; a R1.5 mm fillet ensures metal flows freely and avoids these defects."
+     }
+    ],
+    "verified_patch_applied": true
+   },
+   "cost_critic": {
+    "executive_verdict": "The part is viable for die casting but requires immediate geometric updates to prevent ejection failure and hot tears. Applying 3.5 deg draft to the 168 vertical walls and R1.5 mm fillets to internal corners will eliminate scrap risks and avoid tool rework.",
+    "cost_driver_warning": "Ignoring the 0.0 deg draft on vertical walls incurs a rough estimate of $0.21 per part in sticking costs plus a $1593.0 one-off tool rework charge, which accumulates rapidly over production batches.",
+    "tradeoff_comparison": "Implementing Agent 2's CAD fixes within the die casting process avoids the $1593.0 one-off rework and $0.21 per part scrap penalty, whereas switching to CNC machining eliminates draft requirements but forfeits the low $1.37 per part cycle cost.",
+    "priority_checklist": [
+     "Apply 3.5 deg draft to all 168 vertical wall faces relative to the +Z pull axis to exceed the 3.0 deg minimum threshold and prevent sticking.",
+     "Add R1.5 mm fillets to the sharp internal edge spanning 87.8 mm total length to meet the 1.5 mm threshold and avoid hot tears.",
+     "Validate tooling quote against the $10620.0 one-off estimate before releasing drawings to manufacturing."
+    ]
+   },
+   "problems": {
+    "invented_tests": [],
+    "invented_dollars": [],
+    "wrong_per_part_costs": [],
+    "invented_defects": [],
+    "forbidden_claims": [],
+    "missing_fields": []
+   }
+  }
+ ],
+ "totals": {
+  "reviews": 24,
+  "failed_reviews": 0,
+  "reviews_with_invented_tests": 0,
+  "reviews_with_invented_dollars": 0,
+  "reviews_with_wrong_per_part_costs": 0,
+  "reviews_with_invented_defects": 0,
+  "reviews_with_forbidden_claims": 1,
+  "reviews_with_missing_fields": 0,
+  "clean_reviews": 23
+ }
+}

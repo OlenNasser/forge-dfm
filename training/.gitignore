@@ -1,0 +1,5 @@
+# Large or rebuildable files
+.venv/
+*.tgz
+*_raw.jsonl
+more.jsonl
