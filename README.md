@@ -88,5 +88,5 @@ Every push to `main` is tested, then [deployed to Azure](docs/AZURE.md).
 
 - Costs are rough estimates for comparing options, not quotes.
 - Automatic repair covers draft and sharp internal corners. Other problems get advice only.
-- The automatic repair needs a STEP file. STL files can be checked but not repaired.
+- Automatic repair works on STEP files.
 - The offline review still loads the page's styling from the internet, so open the page before you disconnect.

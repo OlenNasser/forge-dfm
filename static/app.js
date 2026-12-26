@@ -2252,7 +2252,7 @@ function renderAiReview(data) {
   const isStl = /\.stl$/i.test(state.currentFile?.name || "");
   el.aiFixAttempts.classList.toggle("hidden", attempts.length === 0 && !isStl);
   el.aiFixAttempts.innerHTML = isStl
-    ? `<p class="rounded-lg border border-amber-500/40 bg-amber-950/40 p-3 text-xs text-amber-200 leading-relaxed"><strong>Automatic repair needs a STEP file.</strong> This part is an STL, which holds only a surface of triangles. Open its STEP version to get a repaired file.</p>`
+    ? `<p class="text-[11px] text-slate-500">Open the STEP version of this part to get an automatic repair.</p>`
     : `<p class="text-[10px] uppercase tracking-wider text-slate-400">Automatic fixes tested by the kernel</p>` +
       attempts.map(fixAttemptHtml).join("");
 

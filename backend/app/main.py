@@ -231,7 +231,7 @@ async def list_samples() -> dict[str, list[dict[str, str]]]:
     if not SAMPLES_DIR.exists():
         return {"samples": []}
 
-    allowed_exts = {".stl", ".step", ".stp"}
+    allowed_exts = {".step", ".stp"}
     items: list[dict[str, str]] = []
     for entry in sorted(SAMPLES_DIR.iterdir(), key=lambda p: p.name.lower()):
         if not entry.is_file() or entry.suffix.lower() not in allowed_exts:
@@ -241,10 +241,7 @@ async def list_samples() -> dict[str, list[dict[str, str]]]:
             or _SAMPLE_METADATA_BY_STEM.get(entry.stem)
             or _infer_sample_metadata(entry.name)
         )
-        kind = "STL" if entry.suffix.lower() == ".stl" else "STEP"
-        # The type comes first: narrow menus cut off the end, and only STEP parts can be repaired
-        items.append({"filename": entry.name, **meta, "label": f"{kind} · {meta['label']}"})
-    items.sort(key=lambda item: item["label"].startswith("STL"))
+        items.append({"filename": entry.name, **meta})
     return {"samples": items}
 
 
