@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 from backend.app.agents.llm_client import LLMClientError, get_model_name, local_model_available
 from backend.app.agents.orchestrator import run_ai_review_board
+from backend.app.agents.patch_runner import TOO_SLOW
 from backend.app.kernel.engine import (
     analyze_mesh,
     analyze_trimesh,
@@ -534,7 +535,9 @@ def _prepare_review(
             register_patched_mesh=_register_patched_mesh,
             report_progress=report_progress,
         )
-        if req.mode == "cloud":
+        # A fix that only ran out of time can work on the next try, so that review is not reused
+        timed_out = any(attempt.reason == TOO_SLOW for attempt in review.fix_attempts)
+        if req.mode == "cloud" and not timed_out:
             _save_review(review_key, review)
         return review
 

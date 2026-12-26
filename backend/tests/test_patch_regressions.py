@@ -104,7 +104,7 @@ def test_worker_gets_no_secrets(monkeypatch, profiles, step_bytes):
     assert "GEMINI_API_KEY" not in seen["env"]
     assert "test-secret-value" not in str(seen["env"])
     assert "-I" in seen["cmd"]
-    assert seen["timeout"] <= 12
+    assert seen["timeout"] == patch_runner.WORKER_TIMEOUT_S
 
 
 # --- Patching ---------------------------------------------------------------------------------

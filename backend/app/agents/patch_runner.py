@@ -32,8 +32,12 @@ if TYPE_CHECKING:
 MAX_PATCH_OPS = 4
 _MAX_DRAFT_RETRIES = 6
 _MAX_DRAFT_BUILDS = 40
-# Stop refining after this long and keep the best draft so far, well inside the worker's 12 s limit
-_DRAFT_BUDGET_S = 4.0
+# A small server can need over ten seconds just to start the CAD library, so this limit is generous
+WORKER_TIMEOUT_S = 90
+TOO_SLOW = "Building the fix took too long."
+# Stop refining after this much processor time and keep the best draft so far. Processor time, not
+# clock time, so that a busy or throttled server refines as far as a fast computer does.
+_DRAFT_BUDGET_S = 8.0
 _VERTICAL_NZ = 0.05
 
 _PATCH_OPS_ADAPTER = TypeAdapter(list[PatchOp])
@@ -231,7 +235,7 @@ def _build_best_draft(
     best: tuple[Optional["cq.Solid"], int] = (None, 0)
     queue = [candidates]
     for _ in range(_MAX_DRAFT_BUILDS):
-        if not queue or time.monotonic() > deadline:
+        if not queue or time.process_time() > deadline:
             break
         group = queue.pop(0)
         drafted, count = _build_draft(solid, accepted + group, angle_rad, wall_z, boss_z)
@@ -269,14 +273,14 @@ def _draft_solid(
             solid, candidates, angle_rad, wall_z, boss_z, deadline
         )
         if drafted is None or not 0.90 <= abs(drafted.Volume()) / max(volume, 1e-9) <= 1.10:
-            if time.monotonic() > deadline:
+            if time.process_time() > deadline:
                 break
             continue
         remaining = sum(f.Area() for f, _, _ in _draft_candidates(drafted, min_nz))
         compliance = 1.0 - remaining / max(todo_area, 1e-9)
         if compliance > best[0] + 1e-3:
             best = (compliance, drafted, count)
-        if compliance >= 0.99 or time.monotonic() > deadline:
+        if compliance >= 0.99 or time.process_time() > deadline:
             break
     return best[1], best[2]
 
@@ -296,7 +300,7 @@ def apply_mold_draft(part: "cq.Workplane", angle_deg: float) -> "cq.Workplane":
 
 def _add_draft_handler(solids: list["cq.Solid"], angle_deg: float) -> tuple[list["cq.Solid"], int]:
     """patch_worker.OPS adapter: returns the solids and how many faces were changed."""
-    deadline = time.monotonic() + _DRAFT_BUDGET_S
+    deadline = time.process_time() + _DRAFT_BUDGET_S
     results = [_draft_solid(s, angle_deg, deadline) for s in solids]
     return [r[0] for r in results], sum(r[1] for r in results)
 
@@ -391,9 +395,10 @@ def evaluate_patch(
             }
             job_path.write_text(json.dumps(job), encoding="utf-8")
 
+            started = time.monotonic()
             proc = subprocess.run(
                 [sys.executable, "-I", str(Path(__file__).resolve()), str(job_path)],
-                timeout=12,
+                timeout=WORKER_TIMEOUT_S,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -406,11 +411,12 @@ def evaluate_patch(
                 print(f"[PATCH] failed subprocess: {note}", flush=True)
                 return _failed(_plain_reason(note))
 
-            print(f"[PATCH] applied: {(proc.stdout or '').strip()[-200:]}", flush=True)
+            took = time.monotonic() - started
+            print(f"[PATCH] applied in {took:.1f}s: {(proc.stdout or '').strip()[-200:]}", flush=True)
             patched_step_bytes = out_path.read_bytes()
     except subprocess.TimeoutExpired:
-        print("[PATCH] failed subprocess: timeout (>12s)", flush=True)
-        return _failed("Building the fix took too long.")
+        print(f"[PATCH] failed subprocess: timeout (>{WORKER_TIMEOUT_S}s)", flush=True)
+        return _failed(TOO_SLOW)
     except Exception as exc:
         print(f"[PATCH] failed subprocess: {exc}", flush=True)
         return _failed("The fix could not be applied.")

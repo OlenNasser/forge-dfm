@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 from backend.app import main
 from backend.app.agents import budget, llm_client
-from backend.app.schemas import AIReviewResponse
+from backend.app.agents.patch_runner import TOO_SLOW
+from backend.app.schemas import AIReviewResponse, FixAttempt
 
 MODEL = "gemini-helium"
 
@@ -111,6 +112,26 @@ def test_repeating_a_review_is_free(monkeypatch, step_bytes):
         assert client.post("/api/ai-review", json=too_long).status_code == 422
     assert runs == ["x", "y"]
     main._REVIEW_CACHE.clear()
+
+
+def test_a_fix_that_ran_out_of_time_is_tried_again(monkeypatch, step_bytes):
+    runs = []
+
+    def fake_board(**_):
+        runs.append(1)
+        slow = FixAttempt(number=1, fix="Add 1.5° draft", status="failed", reason=TOO_SLOW)
+        return AIReviewResponse(mode_used="cloud", model_name="m", elapsed_ms=1, fix_attempts=[slow])
+
+    monkeypatch.setattr(main, "run_ai_review_board", fake_board)
+    main._REVIEW_CACHE.clear()
+    with TestClient(main.app) as client:
+        part = step_bytes(cq.Workplane().box(10, 10, 10))
+        mesh_id = client.post("/api/upload", files={"file": ("a.step", part)}).json()["mesh_id"]
+        for _ in range(2):
+            body = {"mesh_id": mesh_id, "process_id": "fdm_pla"}
+            assert client.post("/api/ai-review", json=body).status_code == 200
+    assert len(runs) == 2
+    assert not main._REVIEW_CACHE
 
 
 def test_visitors_cannot_fake_their_address(monkeypatch):
