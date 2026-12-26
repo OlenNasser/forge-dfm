@@ -242,7 +242,9 @@ async def list_samples() -> dict[str, list[dict[str, str]]]:
             or _infer_sample_metadata(entry.name)
         )
         kind = "STL" if entry.suffix.lower() == ".stl" else "STEP"
-        items.append({"filename": entry.name, **meta, "label": f"{meta['label']} · {kind}"})
+        # The type comes first: narrow menus cut off the end, and only STEP parts can be repaired
+        items.append({"filename": entry.name, **meta, "label": f"{kind} · {meta['label']}"})
+    items.sort(key=lambda item: item["label"].startswith("STL"))
     return {"samples": items}
 
 

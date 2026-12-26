@@ -43,6 +43,9 @@ def test_samples_have_distinct_labels_and_matching_processes(client):
     samples = client.get("/api/samples").json()["samples"]
     labels = [s["label"] for s in samples]
     assert len(set(labels)) == len(labels)
+    # STEP parts come first and say so at the start, because only they can be repaired
+    kinds = [label.split(" · ")[0] for label in labels]
+    assert set(kinds) == {"STEP", "STL"} and kinds == sorted(kinds)
     process = {Path(s["filename"]).stem: s["recommended_process"] for s in samples}
     assert process["04_tpu_overhang_duct"] == "fdm_tpu"
     assert process["05_5axis_impeller_housing"] == "cnc_metal_5axis"
